@@ -1,0 +1,13 @@
+# Repository instructions
+
+- Read `Project_Instructions/01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md` before development work.
+- Treat `Project_Instructions/00_HERR_IMPROVING_LOOP.md` as authoritative for HERR multi-cycle
+  requests. Live project state is in `HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md`,
+  `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` and `HERR_Cycles/`.
+- Run the exact verification gates defined in `HERR_IMPROVING_LOOP.md`; never duplicate or infer
+  them here.
+- Invoke the `herr-cycles` skill for `run eval N cycles`, `run N HERR cycles` or `show scorecard`.
+  Preserve explicit ML-evaluation or benchmark meanings; clarify only a material ambiguity.
+- Before completion, run `python Project_Instructions/herr.py validate` and the project's named
+  gates. Do not claim a check passed unless it ran.
+- Preserve unrelated work and obey the goal's human-decision and destructive-action hard stops.

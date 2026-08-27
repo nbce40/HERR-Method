@@ -1,0 +1,11 @@
+# Repository instructions
+
+Use `Project_Instructions/01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md` for normal development work and
+`Project_Instructions/00_HERR_IMPROVING_LOOP.md` for HERR multi-cycle work. Read live state from
+`HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md`, `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` and
+`HERR_Cycles/`; do not copy state into this file.
+
+For `run eval N cycles`, `run N HERR cycles` or `show scorecard`, use the `herr-cycles` project
+skill when available. Gates and thresholds come only from `HERR_IMPROVING_LOOP.md`. Preserve an
+explicit machine-learning evaluation or benchmark meaning. Validate the ledger with
+`python Project_Instructions/herr.py validate` and never claim an unrun check passed.
