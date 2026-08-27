@@ -1,6 +1,6 @@
 # HERR Eval Run Report — TEMPLATE
 
-HERR bundle version: 2.3.2
+HERR bundle version: 2.3.3
 Run ID: [RUN-ID]
 Actor: [actor]
 Requested cycle budget: [N]

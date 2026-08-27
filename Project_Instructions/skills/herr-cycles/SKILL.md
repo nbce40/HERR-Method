@@ -5,7 +5,7 @@ description: Run this adopted project's HERR improvement cycles or show its livi
 
 # HERR cycles — project adapter
 
-HERR bundle version: 2.3.2
+HERR bundle version: 2.3.3
 
 This adapter contains no project gates, thresholds or state. The authoritative protocol is
 `Project_Instructions/00_HERR_IMPROVING_LOOP.md`; live configuration is

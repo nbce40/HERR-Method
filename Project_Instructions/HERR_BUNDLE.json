@@ -1,16 +1,32 @@
 {
   "name": "HERR Project Instruction Bundle",
-  "bundleVersion": "2.3.2",
-  "releasedAt": "2026-08-27",
+  "bundleVersion": "2.3.3",
+  "releasedAt": "2026-08-28",
   "license": "MIT",
   "ledgerSchemaVersion": 2,
   "changeTypeRegistryVersion": 1,
   "minimumPython": "3.10",
   "compatibility": {
-    "ledgerRead": [2],
+    "ledgerRead": [
+      2
+    ],
     "ledgerWrite": 2,
-    "readableBundleVersions": ["2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1", "2.3.2"],
-    "upgradeFromBundle": ["1.x", "2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1"]
+    "readableBundleVersions": [
+      "2.0.0",
+      "2.1.0",
+      "2.2.0",
+      "2.3.0",
+      "2.3.1",
+      "2.3.3"
+    ],
+    "upgradeFromBundle": [
+      "1.x",
+      "2.0.0",
+      "2.1.0",
+      "2.2.0",
+      "2.3.0",
+      "2.3.1"
+    ]
   },
   "canonicalFiles": [
     "HERR_BUNDLE.json",

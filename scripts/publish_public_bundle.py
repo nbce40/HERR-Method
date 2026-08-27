@@ -18,7 +18,8 @@ cannot be taken back, so a check that cannot be performed is a refusal, never a 
 5. The materialized set passes the bundle verifier and the full test suite standing alone.
 
 Usage: python scripts/publish_public_bundle.py --check
-       python scripts/publish_public_bundle.py --out DIR
+       python scripts/publish_public_bundle.py --out DIR       (create, refuses a non-empty DIR)
+       python scripts/publish_public_bundle.py --update DIR    (sync into an existing clone)
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ PUBLIC_SET = [
     "scripts/sync_docx_v2_2.py",
     "scripts/publish_public_bundle.py",
     "README.md",
+    "LICENSE",
     ".gitattributes",
     "HERR_Loop_AI_Software_Development_Process.md",
     "Engineering_Controls_For_AI_Assisted_Software_Development.md",
@@ -202,12 +204,38 @@ def scan_file(path: Path, patterns: dict, errors: list[str]) -> None:
                   "add it to TEXT_SUFFIXES or ARCHIVE_SUFFIXES before publishing")
 
 
+# Never touched by an update: version control is the target's own, and the bytecode is noise.
+PRESERVE_IN_TARGET = {".git", "__pycache__"}
+
+
 def materialize(files: list[Path], out: Path) -> None:
     for source in files:
         target = out / source.relative_to(ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     (out / ".gitignore").write_text(PUBLIC_GITIGNORE, encoding="utf-8")
+
+
+def prune(files: list[Path], out: Path) -> list[str]:
+    """Remove what the target holds and the private repository no longer declares.
+
+    An update that only ever adds lets the public repository keep files the private one has dropped,
+    which is drift in the one direction nothing checks (cycle EVAL-0032).
+    """
+    declared = {(out / source.relative_to(ROOT)).resolve() for source in files}
+    declared.add((out / ".gitignore").resolve())
+    removed = []
+    for item in sorted(out.rglob("*"), reverse=True):
+        if any(part in PRESERVE_IN_TARGET for part in item.relative_to(out).parts):
+            continue
+        if item.is_dir():
+            if not any(item.iterdir()):
+                item.rmdir()
+            continue
+        if item.resolve() not in declared:
+            removed.append(item.relative_to(out).as_posix())
+            item.unlink()
+    return removed
 
 
 def run_gates(out: Path, errors: list[str]) -> None:
@@ -225,10 +253,13 @@ def run_gates(out: Path, errors: list[str]) -> None:
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--check", action="store_true", help="verify without writing anything")
-    cli.add_argument("--out", type=Path, help="directory to materialize the public set into")
+    cli.add_argument("--out", type=Path, help="new directory to materialize the public set into")
+    cli.add_argument("--update", type=Path, help="existing published clone to sync the public set into")
     args = cli.parse_args()
-    if not args.check and args.out is None:
-        cli.error("pass --check or --out DIR")
+    if args.out is not None and args.update is not None:
+        cli.error("pass --out or --update, not both")
+    if not args.check and args.out is None and args.update is None:
+        cli.error("pass --check, --out DIR or --update DIR")
 
     errors: list[str] = []
     verifier = load_verifier()
@@ -261,24 +292,47 @@ def main() -> int:
         print("HERR bundle publication: READY (nothing written)")
         return 0
 
-    out = args.out.resolve()
-    if out.exists() and any(out.iterdir()):
+    updating = args.update is not None
+    out = (args.update if updating else args.out).resolve()
+    if updating:
+        if not out.is_dir():
+            print("HERR bundle publication: REFUSED")
+            print(f"ERROR: {out} is not a directory; --update syncs an existing published clone")
+            return 1
+        if not (out / ".git").is_dir():
+            # Without this, --update would happily overwrite any directory the user names.
+            print("HERR bundle publication: REFUSED")
+            print(f"ERROR: {out} has no .git; --update expects the published clone, not a scratch copy")
+            return 1
+    elif out.exists() and any(out.iterdir()):
         print("HERR bundle publication: REFUSED")
-        print(f"ERROR: {out} exists and is not empty; publishing would overwrite it")
+        print(f"ERROR: {out} exists and is not empty; use --update to sync an existing clone")
         return 1
     out.mkdir(parents=True, exist_ok=True)
     materialize(files, out)
+    removed = prune(files, out) if updating else []
     run_gates(out, errors)
     if errors:
         # Leaving a half-written tree behind is its own hazard: it looks like a finished publish and
         # nothing downstream knows the gates refused it. Remove what this run created.
+        if updating:
+            # The clone is version-controlled, so the operator can see and revert what changed.
+            print("HERR bundle publication: REFUSED after writing")
+            for item in errors:
+                print(f"ERROR: {item}")
+            print(f"{out} was modified; inspect with git and revert there")
+            return 1
         shutil.rmtree(out, ignore_errors=True)
         print("HERR bundle publication: REFUSED after materializing")
         for item in errors:
             print(f"ERROR: {item}")
         print(f"removed the incomplete output at {out}")
         return 1
-    print(f"HERR bundle publication: WROTE {len(files) + 1} files to {out}")
+    for name in removed:
+        print(f"  pruned {name}, no longer declared")
+    verb = "SYNCED" if updating else "WROTE"
+    print(f"HERR bundle publication: {verb} {len(files) + 1} files to {out}"
+          + (f", pruned {len(removed)}" if removed else ""))
     return 0
 
 

@@ -1,6 +1,6 @@
 # HERR Project Instruction Bundle
 
-Bundle version: 2.3.2 · Ledger schema: 2 · License: MIT
+Bundle version: 2.3.3 · Ledger schema: 2 · License: MIT
 
 ```text
 HERR = Heuristic Evaluation → Remedy → Reflection
@@ -32,7 +32,7 @@ The authoritative ledger path is `HERR_Cycles/cycle-ledger.jsonl`.
 ## 2. Adoption
 
 1. Copy templates `08`, `09`, `07` and `05` to their live root names. Replace every required
-   placeholder. Keep `HERR bundle version: 2.3.2` in each live file.
+   placeholder. Keep `HERR bundle version: 2.3.3` in each live file.
 2. Give terms, gaps, gates and tripwires stable `TERM-*`, `GAP-*`, `GATE-*` and `TRIP-*` IDs.
    Define units, targets, minimum meaningful change and uncertainty.
 3. Lock heuristic applicability in an owner-approved `APP-*` decision and define project scoring

@@ -2,7 +2,7 @@
 
 > Copy to the project root as `HERR_GOAL.md`, replace every bracketed field and delete this note.
 
-HERR bundle version: 2.3.2
+HERR bundle version: 2.3.3
 Status: Living project state
 Owner: [person or role authorized for hard stops and applicability decisions]
 
@@ -55,4 +55,4 @@ Evidence: Baseline pending. Current term values, scores and gaps live only in
 
 ## Changelog
 
-- [DATE]: Goal adopted from HERR bundle 2.3.2; baseline pending.
+- [DATE]: Goal adopted from HERR bundle 2.3.3; baseline pending.

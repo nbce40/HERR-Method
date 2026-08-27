@@ -3,7 +3,7 @@
 > Copy to the project root as `LIVING_SCORECARD.md`, replace every bracketed field and delete this
 > note. This is the single current-state surface; cycle files retain provenance.
 
-HERR bundle version: 2.3.2
+HERR bundle version: 2.3.3
 Status: Living project state
 Project: [PROJECT]
 Created: [DATE]

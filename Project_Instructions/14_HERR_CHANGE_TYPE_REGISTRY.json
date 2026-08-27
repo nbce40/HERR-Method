@@ -1,6 +1,6 @@
 {
   "registryVersion": 1,
-  "bundleVersion": "2.3.2",
+  "bundleVersion": "2.3.3",
   "changeTypes": [
     {"id":"CHG-STATE","name":"State machine change","phrases":{"01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md":"State Machine Drift Protocol","02_HERR_ENGINEERING_CONTROLS.md":"CHG-STATE","03_HERR_TASK_BRIEF_TEMPLATE.md":"State Machine Change Brief","04_HERR_SCORECARD_AND_QUALITY_GATES.md":"State Machine Change"}},
     {"id":"CHG-DB","name":"Database change","phrases":{"01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md":"Database Drift Protocol","02_HERR_ENGINEERING_CONTROLS.md":"CHG-DB","03_HERR_TASK_BRIEF_TEMPLATE.md":"Database Change Brief","04_HERR_SCORECARD_AND_QUALITY_GATES.md":"Database Change"}},

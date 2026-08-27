@@ -40,8 +40,8 @@ RUN = "RUN-20260722T120000Z-abcdef12"
 
 def valid_rows(outcome: str = "no-change", *, meaningful: bool = False, before=10, after=10, delta=0):
     rows = [
-        {"type":"meta","schemaVersion":2,"eventId":evt(1),"at":"2026-07-22T12:00:00Z","bundleVersion":"2.3.2","ledgerId":"LEDGER-test","createdAt":"2026-07-22","predecessor":None},
-        {"type":"run-started","schemaVersion":2,"eventId":evt(2),"at":"2026-07-22T12:00:01Z","runId":RUN,"actor":"test","requestedBudget":1,"leaseSeconds":3600,"bundleVersion":"2.3.2","baseRevision":"abc123"},
+        {"type":"meta","schemaVersion":2,"eventId":evt(1),"at":"2026-07-22T12:00:00Z","bundleVersion":"2.3.3","ledgerId":"LEDGER-test","createdAt":"2026-07-22","predecessor":None},
+        {"type":"run-started","schemaVersion":2,"eventId":evt(2),"at":"2026-07-22T12:00:01Z","runId":RUN,"actor":"test","requestedBudget":1,"leaseSeconds":3600,"bundleVersion":"2.3.3","baseRevision":"abc123"},
         {"type":"registered","schemaVersion":2,"eventId":evt(3),"at":"2026-07-22T12:00:02Z","runId":RUN,"cycleId":"EVAL-0001","actor":"test","leaseUntil":"2026-07-22T13:00:02Z","targetId":"TERM-QUALITY","gapId":"GAP-QUALITY","severity":"Medium","lever":"focused change","prediction":{"direction":"increase","magnitude":"five units"},"falsifier":{"measure":"quality metric","wrongWhen":"does not increase","minimumMeaningfulChange":"5 units","uncertainty":"±1 unit"},"gates":["GATE-TEST"],"tripwires":["TRIP-SAFETY"],"evidence":"HERR_Cycles/cycles/EVAL-0001.md","checkpoint":"abc123+clean"},
         {"type":"outcome","schemaVersion":2,"eventId":evt(4),"at":"2026-07-22T12:00:03Z","runId":RUN,"cycleId":"EVAL-0001","actor":"test","outcome":outcome,"measurement":"quality metric observed","predictionHeld":"no" if outcome == "no-change" else "yes","gateResults":[{"gateId":"GATE-TEST","result":"passed","evidence":"test pass"}],"tripwireResults":[{"tripwireId":"TRIP-SAFETY","result":"unchanged","evidence":"safety check"}],"termDeltas":[{"termId":"TERM-QUALITY","before":before,"after":after,"delta":delta,"unit":"points","meaningful":meaningful,"uncertainty":"±1"}],"scoreDeltas":[],"changeDisposition":"accepted","dispositionReason":"test fixture","evidence":"HERR_Cycles/cycles/EVAL-0001.md","changeSet":"none"},
         {"type":"run-closed","schemaVersion":2,"eventId":evt(5),"at":"2026-07-22T12:00:04Z","runId":RUN,"actor":"test","stopCondition":"budget-exhausted","cyclesRegistered":1,"cyclesCompleted":1,"report":f"HERR_Cycles/runs/{RUN}.md"},
@@ -72,7 +72,7 @@ class LedgerStateMachineTests(unittest.TestCase):
         self.assert_invalid(rows, "is not readable by bundle")
 
     def test_new_events_are_written_with_the_current_bundle_version(self):
-        self.assertEqual("2.3.2", herr.BUNDLE_VERSION)
+        self.assertEqual("2.3.3", herr.BUNDLE_VERSION)
         self.assertIn(herr.BUNDLE_VERSION, herr.READABLE_BUNDLE_VERSIONS)
 
     def test_missing_required_field_is_rejected(self):
@@ -717,6 +717,42 @@ class PublicSetTests(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertIn("word/document.xml", errors[0])
 
+    def test_the_two_licence_copies_are_identical(self):
+        """Root for the repository and GitHub; bundle for what an adopting project copies."""
+        root = (ROOT / "LICENSE").read_text(encoding="utf-8")
+        bundle = (ROOT / "Project_Instructions" / "LICENSE").read_text(encoding="utf-8")
+        self.assertEqual(root, bundle)
+
+    def test_the_published_set_declares_a_root_licence(self):
+        errors: list[str] = []
+        names = {p.relative_to(ROOT).as_posix() for p in publisher.declared_files(errors)}
+        self.assertEqual([], errors)
+        self.assertIn("LICENSE", names)
+        self.assertIn("Project_Instructions/LICENSE", names)
+
+    def test_update_prunes_what_is_no_longer_declared(self):
+        """A public repo that never loses a file drifts in the one direction nothing checks."""
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / ".git").mkdir()
+            (out / ".git" / "HEAD").write_text("ref: refs/heads/main", encoding="utf-8")
+            (out / "STALE.md").write_text("from an older release", encoding="utf-8")
+            keep = out / "README.md"
+            keep.write_text("kept", encoding="utf-8")
+            removed = publisher.prune([ROOT / "README.md"], out)
+        self.assertEqual(["STALE.md"], removed)
+
+    def test_update_never_touches_version_control(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / ".git").mkdir()
+            head = out / ".git" / "HEAD"
+            head.write_text("ref: refs/heads/main", encoding="utf-8")
+            (out / "README.md").write_text("kept", encoding="utf-8")
+            publisher.prune([ROOT / "README.md"], out)
+            self.assertTrue(head.is_file())
+            self.assertEqual("ref: refs/heads/main", head.read_text(encoding="utf-8"))
+
     def test_a_suffix_the_publisher_cannot_scan_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "logo.png"
@@ -730,3 +766,54 @@ class PublicSetTests(unittest.TestCase):
                 publisher.ROOT = original
         self.assertEqual(1, len(errors))
         self.assertIn("cannot scan", errors[0])
+
+
+class AbandonmentRecordTests(unittest.TestCase):
+    """Abandoning with nothing retained needs a trail; retaining changes needs the account (EVAL-0031)."""
+
+    STAMPED = ("# HERR Eval Cycle " + chr(8212) + " TEMPLATE" + chr(10) * 2
+               + "Run ID: " + RUN + chr(10) + "Cycle ID: EVAL-0001" + chr(10)
+               + "Target term: [TERM-ID]" + chr(10))
+
+    def args(self, directory, disposition):
+        import types
+        return types.SimpleNamespace(run_id=RUN, cycle_id="EVAL-0001", disposition=disposition,
+                                     root=Path(directory))
+
+    def check(self, contents, disposition):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "EVAL-0001.md"
+            if contents is not None:
+                path.write_text(contents, encoding="utf-8")
+            return herr.abandonment_record_errors(path, self.args(directory, disposition))
+
+    def test_a_never_started_cycle_can_be_abandoned(self):
+        """claim-cycle stamps the IDs and leaves the rest a template; that must be abandonable."""
+        self.assertEqual([], self.check(self.STAMPED, "reverted"))
+
+    def test_pending_owner_is_also_abandonable(self):
+        self.assertEqual([], self.check(self.STAMPED, "pending-owner"))
+
+    def test_retaining_changes_still_demands_a_completed_record(self):
+        """Something that survives in the tree unexplained is the state the method exists to prevent."""
+        errors = self.check(self.STAMPED, "retained-with-justification")
+        self.assertTrue(errors)
+        self.assertTrue(any("template" in item for item in errors))
+
+    def test_a_missing_record_is_refused(self):
+        errors = self.check(None, "reverted")
+        self.assertEqual(1, len(errors))
+        self.assertIn("missing required record", errors[0])
+
+    def test_a_record_naming_another_cycle_is_refused(self):
+        errors = self.check(self.STAMPED.replace("EVAL-0001", "EVAL-0099"), "reverted")
+        self.assertTrue(errors)
+        self.assertTrue(any("EVAL-0001" in item for item in errors))
+
+    def test_closure_is_not_weakened_by_the_split(self):
+        """The same record that abandons cleanly must still fail the closure check."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "EVAL-0001.md"
+            path.write_text(self.STAMPED, encoding="utf-8")
+            errors = herr.completed_markdown_errors(path, (RUN, "EVAL-0001"))
+        self.assertTrue(any("template" in item for item in errors))

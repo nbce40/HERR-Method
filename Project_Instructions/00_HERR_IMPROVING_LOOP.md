@@ -1,6 +1,6 @@
 # HERR Improving Loop — multi-cycle protocol
 
-Version: 2.3.2 · Standing project instruction · Ledger schema: 2
+Version: 2.3.3 · Standing project instruction · Ledger schema: 2
 
 This is the reusable runner for requests such as `run eval 30 cycles`. It adds batching, atomic
 claims, measurement and retained evidence around the core loop:
@@ -210,7 +210,7 @@ its age and owner process state.
     payload's exact field names are declared in `13_HERR_LEDGER_SCHEMA.json` and enforced key by
     key: read it before writing the payload rather than after a rejection. Note the two identifier
     keys — `termDeltas[].termId` and `scoreDeltas[].heuristicId`, the latter also accepted as
-    `heuristic` for ledgers written under bundle 2.3.2:
+    `heuristic` for ledgers written under bundle 2.3.3:
 
 ```text
 python Project_Instructions/herr.py close-cycle \

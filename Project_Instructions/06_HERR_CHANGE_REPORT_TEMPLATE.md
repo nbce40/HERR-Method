@@ -1,6 +1,6 @@
 # HERR Change Report Template
 
-Version: 2.3.2
+Version: 2.3.3
 
 Use this template at the end of an AI-assisted development cycle, or adapt it as a pull request description.
 

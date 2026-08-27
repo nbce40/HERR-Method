@@ -1,6 +1,6 @@
 # HERR Engineering Controls
 
-Version: 2.3.2
+Version: 2.3.3
 Status: Standing project instruction
 
 ## Purpose

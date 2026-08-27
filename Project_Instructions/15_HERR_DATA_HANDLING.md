@@ -1,6 +1,6 @@
 # HERR evidence data handling
 
-Version: 2.3.2 · Standing project instruction
+Version: 2.3.3 · Standing project instruction
 
 HERR evidence is designed for review, not as a dump of execution context. Store the minimum data
 needed to reproduce a conclusion and prefer stable references plus checksums over copied raw data.

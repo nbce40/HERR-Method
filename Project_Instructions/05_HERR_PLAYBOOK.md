@@ -1,6 +1,6 @@
 # HERR Project Playbook — starter template
 
-HERR bundle version: 2.3.2
+HERR bundle version: 2.3.3
 Status: Copy to `HERR_PLAYBOOK.md`; then maintain as project-specific living state
 
 ## Purpose

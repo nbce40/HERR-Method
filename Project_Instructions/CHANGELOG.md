@@ -3,6 +3,21 @@
 The bundle follows semantic versioning. Project state files record the bundle version from which
 they were adopted; the static bundle is upgraded independently from live state.
 
+## 2.3.3 — 2026-08-28
+
+A patch release with one behaviour change, made because an adopting project hit the defect in
+practice. No schema change; every ledger written under 2.0.0 through 2.3.2 stays valid.
+
+- a cycle abandoned before the first remedy edit can now be abandoned. `abandon-cycle` applied the
+  completed-record check meant for closure, so the record `claim-cycle` leaves behind — its IDs
+  stamped in, everything else a template — was rejected, and the command refused the case it exists
+  to serve. An adopting project closed such a cycle as `no-change` instead, recording a measurement
+  that was never taken. Abandoning now requires only that the record exists, is readable and names
+  the run and the cycle. **Abandoning with `retained-with-justification` still requires the full
+  completed record**, because something surviving in the tree unexplained is the state this method
+  exists to prevent. Five abandonment shapes are asserted, and closure's own requirement is proven
+  unchanged.
+
 ## 2.3.2 — 2026-08-28
 
 A patch release with one behaviour change, made because it blocks an adopter's upgrade. No schema

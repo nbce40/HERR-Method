@@ -24,7 +24,7 @@ DOCS = [
     ROOT / "HERR_Method_for_AI_Assisted_Software_Development.docx",
 ]
 
-VERSION_LINE = "Version 2.3.2 | 2026-08-28 | Reusable methodology and project instruction set"
+VERSION_LINE = "Version 2.3.3 | 2026-08-28 | Reusable methodology and project instruction set"
 # The cover version line's character formatting, recovered from the pre-2.0.0 committed document.
 # It is set explicitly rather than inherited, because the 2.0.0 release script assigned
 # `paragraph.text`, which in python-docx clears every run and writes one bare run — the formatting

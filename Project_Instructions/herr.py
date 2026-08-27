@@ -21,13 +21,13 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
-BUNDLE_VERSION = "2.3.2"
+BUNDLE_VERSION = "2.3.3"
 # Events record the bundle version that wrote them, so history stays attributable. Validation
 # accepts every version this runtime can read rather than only the current one: pinning by equality
 # would invalidate every ledger written under an earlier bundle the moment the version moved, which
 # would make any release destroy the history it is supposed to carry forward. An unlisted version is
 # still rejected — this widens what is readable, never what is unchecked.
-READABLE_BUNDLE_VERSIONS = frozenset({"2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1", "2.3.2"})
+READABLE_BUNDLE_VERSIONS = frozenset({"2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1", "2.3.2", "2.3.3"})
 SCHEMA_VERSION = 2
 RUN_RE = re.compile(r"^RUN-\d{8}T\d{6}Z-[0-9a-f]{8}$")
 CYCLE_RE = re.compile(r"^EVAL-(\d{4,})$")
@@ -762,6 +762,31 @@ def completed_markdown_errors(path: Path, required_values: tuple[str, ...]) -> l
     return errors
 
 
+def abandonment_record_errors(path: Path, args: argparse.Namespace) -> list[str]:
+    """What an abandoned cycle's record must carry, which is not what a closed one must carry.
+
+    A cycle abandoned before the first remedy edit has nothing to record, and that is the commonest
+    reason to abandon. Requiring the completed-record check there made abandonment impossible for the
+    case it exists to serve: an adopting project hit exactly this and closed a cycle as no-change
+    instead, recording work that was never done (cycle EVAL-0031).
+
+    What abandonment always needs is an intact trail: a readable record naming the run and the cycle.
+    What it needs additionally, when changes were kept, is the full account. A disposition of
+    retained-with-justification means something survives in the tree, and something that survives
+    unexplained is the state this method exists to prevent.
+    """
+    if args.disposition == "retained-with-justification":
+        return completed_markdown_errors(path, (args.run_id, args.cycle_id, "abandoned", args.disposition))
+    if not path.is_file():
+        return [f"missing required record: {path}"]
+    try:
+        content = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"record is not UTF-8: {path}: {exc}"]
+    return [f"record does not contain required value {value!r}: {path}"
+            for value in (args.run_id, args.cycle_id) if value not in content]
+
+
 def append_event(path: Path, event: dict[str, Any], *, check_stale: bool = False) -> None:
     rows, parse_errors = read_ledger(path)
     candidate = rows + [event]
@@ -908,9 +933,7 @@ def command_abandon_cycle(args: argparse.Namespace) -> int:
     event = {"type":"cycle-abandoned","schemaVersion":2,"eventId":event_id(),"at":iso(),"runId":args.run_id,"cycleId":args.cycle_id,"actor":args.actor,"reason":args.reason,"changeDisposition":args.disposition}
     with ledger_lock(lock):
         evidence_path = args.root / f"HERR_Cycles/cycles/{args.cycle_id}.md"
-        record_errors = completed_markdown_errors(
-            evidence_path, (args.run_id, args.cycle_id, "abandoned", args.disposition)
-        )
+        record_errors = abandonment_record_errors(evidence_path, args)
         if record_errors:
             raise ValueError("abandonment evidence is incomplete:\n- " + "\n- ".join(record_errors))
         append_event(ledger, event)

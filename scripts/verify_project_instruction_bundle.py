@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate HERR bundle 2.3.2 release integrity and cross-layer coherence."""
+"""Validate HERR bundle 2.3.3 release integrity and cross-layer coherence."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "Project_Instructions"
-VERSION = "2.3.2"
+VERSION = "2.3.3"
 ESSENTIAL = {
     "README.md", "HERR_BUNDLE.json", "00_HERR_IMPROVING_LOOP.md",
     "01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md", "04_HERR_SCORECARD_AND_QUALITY_GATES.md",
@@ -220,6 +220,27 @@ def main() -> int:
         if definition not in schema.get("$defs", {}):
             errors.append(f"ledger schema lacks $defs.{definition}")
 
+    # The repository root carries the MIT grant so a visitor and GitHub's own detection can see it,
+    # while the bundle keeps its copy because Project_Instructions/ is what an adopting project
+    # copies. Two copies that nothing compares will eventually disagree (cycle EVAL-0033).
+    # HERR_BUNDLE.json shipped releasedAt 2026-08-27 against a CHANGELOG dating 2.3.2 to 2026-08-28,
+    # wrong for two releases with every gate green, because nothing compared them (cycle EVAL-0029).
+    heading = re.search(r"(?m)^## (\S+) [—-] (\d{4}-\d{2}-\d{2})\s*$", texts.get("CHANGELOG.md", ""))
+    if not heading:
+        errors.append("CHANGELOG.md has no dated release heading to check releasedAt against")
+    else:
+        version, date = heading.group(1), heading.group(2)
+        if version != VERSION:
+            errors.append(f"CHANGELOG.md's top entry is {version}, not the released {VERSION}")
+        if manifest.get("releasedAt") != date:
+            errors.append(f"manifest releasedAt {manifest.get('releasedAt')!r} disagrees with "
+                          f"CHANGELOG.md's top entry dated {date}")
+    root_license = ROOT / "LICENSE"
+    bundle_license = texts.get("LICENSE", "")
+    if not root_license.is_file():
+        errors.append("LICENSE is missing from the repository root; the published copy would show no licence")
+    elif read(root_license, errors) != bundle_license:
+        errors.append("LICENSE at the repository root differs from Project_Instructions/LICENSE")
     validate_root_readme_contents(canonical, errors)
     validate_skill(texts.get("skills/herr-cycles/SKILL.md", ""), errors)
     try:

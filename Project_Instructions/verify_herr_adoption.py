@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that an adopting project is configured for HERR bundle 2.3.2."""
+"""Verify that an adopting project is configured for HERR bundle 2.3.3."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # HERR agent-host adapters
 
-Version: 2.3.2 · Copy guidance
+Version: 2.3.3 · Copy guidance
 
 The HERR protocol is host-neutral. An adapter only makes the static instruction entry point and the
 `herr-cycles` skill discoverable; it must not duplicate project gates, thresholds or state.

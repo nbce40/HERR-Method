@@ -5,6 +5,16 @@ new release; migrate live state deliberately. Never overwrite `HERR_GOAL.md`,
 `HERR_IMPROVING_LOOP.md`, `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` or `HERR_Cycles/` with a
 template during upgrade.
 
+## Upgrade 2.3.2 → 2.3.3
+
+A patch release. Replace `Project_Instructions/` and change `HERR bundle version: 2.3.2` to `2.3.3`
+in `HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md` and `LIVING_SCORECARD.md`. Nothing else migrates.
+
+One behaviour widens rather than narrows: `abandon-cycle` no longer demands a completed record when
+nothing was retained. If a cycle in your ledger was closed with a real outcome only because
+abandonment refused it, that outcome records work that did not happen. It cannot be edited — the
+ledger is append-only — so append a `correction` event against it saying so.
+
 ## Upgrade 2.3.1 → 2.3.2
 
 A patch release. Replace `Project_Instructions/` and change `HERR bundle version: 2.3.1` to `2.3.2`
