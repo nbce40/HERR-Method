@@ -1,6 +1,6 @@
 # HERR Eval Cycle — TEMPLATE
 
-HERR bundle version: 2.3.3
+HERR bundle version: 2.3.4
 Run ID: [RUN-ID]
 Cycle ID: [EVAL-NNNN]
 Status: registered / improved / baseline-established / gap-closed / no-change / worsened / unmeasurable / blocked / abandoned

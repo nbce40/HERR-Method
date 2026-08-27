@@ -5,6 +5,20 @@ new release; migrate live state deliberately. Never overwrite `HERR_GOAL.md`,
 `HERR_IMPROVING_LOOP.md`, `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` or `HERR_Cycles/` with a
 template during upgrade.
 
+## Upgrade 2.3.3 → 2.3.4
+
+A patch release. Replace `Project_Instructions/` and change `HERR bundle version: 2.3.3` to `2.3.4`
+in `HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md` and `LIVING_SCORECARD.md`. Nothing else migrates.
+
+**If you are upgrading from 2.3.2, the whole path is those three version lines and nothing more** —
+2.3.3 required no migration either, so you do not need to read that section as well.
+
+**Take this release before performing a ledger succession.** Until 2.3.4, following the "Upgrade
+1.x → 2.0.0" step 5 procedure on this page would overwrite your existing cycle records with blank
+templates, silently and with a success exit code. If you already ran it, check
+`HERR_Cycles/cycles/` for records whose first line reads `# HERR Eval Cycle — TEMPLATE` and recover
+them from version control.
+
 ## Upgrade 2.3.2 → 2.3.3
 
 A patch release. Replace `Project_Instructions/` and change `HERR bundle version: 2.3.2` to `2.3.3`

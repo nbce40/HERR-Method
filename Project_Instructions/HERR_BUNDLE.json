@@ -1,6 +1,6 @@
 {
   "name": "HERR Project Instruction Bundle",
-  "bundleVersion": "2.3.3",
+  "bundleVersion": "2.3.4",
   "releasedAt": "2026-08-28",
   "license": "MIT",
   "ledgerSchemaVersion": 2,
@@ -17,7 +17,7 @@
       "2.2.0",
       "2.3.0",
       "2.3.1",
-      "2.3.3"
+      "2.3.4"
     ],
     "upgradeFromBundle": [
       "1.x",

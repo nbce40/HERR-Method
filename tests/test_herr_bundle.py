@@ -40,8 +40,8 @@ RUN = "RUN-20260722T120000Z-abcdef12"
 
 def valid_rows(outcome: str = "no-change", *, meaningful: bool = False, before=10, after=10, delta=0):
     rows = [
-        {"type":"meta","schemaVersion":2,"eventId":evt(1),"at":"2026-07-22T12:00:00Z","bundleVersion":"2.3.3","ledgerId":"LEDGER-test","createdAt":"2026-07-22","predecessor":None},
-        {"type":"run-started","schemaVersion":2,"eventId":evt(2),"at":"2026-07-22T12:00:01Z","runId":RUN,"actor":"test","requestedBudget":1,"leaseSeconds":3600,"bundleVersion":"2.3.3","baseRevision":"abc123"},
+        {"type":"meta","schemaVersion":2,"eventId":evt(1),"at":"2026-07-22T12:00:00Z","bundleVersion":"2.3.4","ledgerId":"LEDGER-test","createdAt":"2026-07-22","predecessor":None},
+        {"type":"run-started","schemaVersion":2,"eventId":evt(2),"at":"2026-07-22T12:00:01Z","runId":RUN,"actor":"test","requestedBudget":1,"leaseSeconds":3600,"bundleVersion":"2.3.4","baseRevision":"abc123"},
         {"type":"registered","schemaVersion":2,"eventId":evt(3),"at":"2026-07-22T12:00:02Z","runId":RUN,"cycleId":"EVAL-0001","actor":"test","leaseUntil":"2026-07-22T13:00:02Z","targetId":"TERM-QUALITY","gapId":"GAP-QUALITY","severity":"Medium","lever":"focused change","prediction":{"direction":"increase","magnitude":"five units"},"falsifier":{"measure":"quality metric","wrongWhen":"does not increase","minimumMeaningfulChange":"5 units","uncertainty":"±1 unit"},"gates":["GATE-TEST"],"tripwires":["TRIP-SAFETY"],"evidence":"HERR_Cycles/cycles/EVAL-0001.md","checkpoint":"abc123+clean"},
         {"type":"outcome","schemaVersion":2,"eventId":evt(4),"at":"2026-07-22T12:00:03Z","runId":RUN,"cycleId":"EVAL-0001","actor":"test","outcome":outcome,"measurement":"quality metric observed","predictionHeld":"no" if outcome == "no-change" else "yes","gateResults":[{"gateId":"GATE-TEST","result":"passed","evidence":"test pass"}],"tripwireResults":[{"tripwireId":"TRIP-SAFETY","result":"unchanged","evidence":"safety check"}],"termDeltas":[{"termId":"TERM-QUALITY","before":before,"after":after,"delta":delta,"unit":"points","meaningful":meaningful,"uncertainty":"±1"}],"scoreDeltas":[],"changeDisposition":"accepted","dispositionReason":"test fixture","evidence":"HERR_Cycles/cycles/EVAL-0001.md","changeSet":"none"},
         {"type":"run-closed","schemaVersion":2,"eventId":evt(5),"at":"2026-07-22T12:00:04Z","runId":RUN,"actor":"test","stopCondition":"budget-exhausted","cyclesRegistered":1,"cyclesCompleted":1,"report":f"HERR_Cycles/runs/{RUN}.md"},
@@ -72,7 +72,7 @@ class LedgerStateMachineTests(unittest.TestCase):
         self.assert_invalid(rows, "is not readable by bundle")
 
     def test_new_events_are_written_with_the_current_bundle_version(self):
-        self.assertEqual("2.3.3", herr.BUNDLE_VERSION)
+        self.assertEqual("2.3.4", herr.BUNDLE_VERSION)
         self.assertIn(herr.BUNDLE_VERSION, herr.READABLE_BUNDLE_VERSIONS)
 
     def test_missing_required_field_is_rejected(self):
@@ -817,3 +817,101 @@ class AbandonmentRecordTests(unittest.TestCase):
             path.write_text(self.STAMPED, encoding="utf-8")
             errors = herr.completed_markdown_errors(path, (RUN, "EVAL-0001"))
         self.assertTrue(any("template" in item for item in errors))
+
+
+class InstanceLedgerLintTests(unittest.TestCase):
+    """The control that stops schema drift without depending on any agent's care (EVAL-0035)."""
+
+    LINT_PATH = ROOT / "scripts" / "lint_instance_ledger.py"
+
+    def lint(self):
+        if not self.LINT_PATH.is_file():
+            self.skipTest("instance lint is not part of the distributable bundle")
+        spec = importlib.util.spec_from_file_location("instance_lint_under_test", self.LINT_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def run_against(self, rows):
+        lint = self.lint()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cycle-ledger.jsonl"
+            path.write_text("".join(json.dumps(r) + chr(10) for r in rows), encoding="utf-8")
+            original = lint.LEDGER
+            lint.LEDGER = path
+            try:
+                return lint.main()
+            finally:
+                lint.LEDGER = original
+
+    def frozen(self):
+        lint = self.lint()
+        return {"type": "run-closed", "eventId": lint.BASELINE_EVENT_ID, "at": "2026-01-01T00:00:00Z",
+                "runId": RUN, "actor": "t", "stopCondition": "goal-met",
+                "cyclesRegistered": 0, "cyclesCompleted": 0, "report": "r"}
+
+    def test_a_conforming_tail_event_passes(self):
+        rows = [self.frozen(), valid_rows()[1]]
+        self.assertEqual(0, self.run_against(rows))
+
+    def test_the_hand_written_shape_is_rejected(self):
+        """No schemaVersion, and fields the schema never allowed. 93 events looked like this."""
+        bad = dict(valid_rows()[1])
+        del bad["schemaVersion"]
+        bad["note"] = "the field that was never allowed"
+        self.assertEqual(1, self.run_against([self.frozen(), bad]))
+
+    def test_frozen_history_is_not_checked(self):
+        """Reporting errors against schema-1 history points at what UPGRADING.md forbids."""
+        bad = dict(valid_rows()[1])
+        del bad["schemaVersion"]
+        self.assertEqual(0, self.run_against([bad, self.frozen()]))
+
+    def test_a_missing_baseline_is_treated_as_rewritten_history(self):
+        self.assertEqual(1, self.run_against([valid_rows()[1]]))
+
+    def test_an_absent_ledger_skips_rather_than_passing_mutely(self):
+        lint = self.lint()
+        original = lint.LEDGER
+        lint.LEDGER = ROOT / "no-such-ledger.jsonl"
+        try:
+            self.assertEqual(0, lint.main())
+        finally:
+            lint.LEDGER = original
+
+
+class SuccessionNumberingTests(unittest.TestCase):
+    """A successor ledger starts empty; numbering must not reissue IDs whose records exist (EVAL-0036)."""
+
+    def meta(self, predecessor):
+        row = dict(valid_rows()[0])
+        row["predecessor"] = predecessor
+        return row
+
+    def numbers(self, predecessor, contents=None):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            if contents is not None:
+                (root / "old.jsonl").write_text(
+                    "".join(json.dumps(r) + chr(10) for r in contents), encoding="utf-8")
+            return herr.predecessor_cycle_numbers(root, [self.meta(predecessor)])
+
+    def test_predecessor_cycle_numbers_are_read(self):
+        old = [{"type": "registered", "cycleId": "EVAL-0007"},
+               {"type": "outcome", "cycleId": "EVAL-0034"}]
+        self.assertEqual([7, 34], self.numbers("old.jsonl", old))
+
+    def test_a_missing_predecessor_contributes_nothing(self):
+        """History is not a dependency: an absent predecessor must not raise."""
+        self.assertEqual([], self.numbers("old.jsonl", None))
+
+    def test_no_predecessor_declared_contributes_nothing(self):
+        self.assertEqual([], self.numbers(None, None))
+
+    def test_a_corrupt_predecessor_yields_what_it_could_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "old.jsonl").write_text(
+                json.dumps({"type": "registered", "cycleId": "EVAL-0009"}) + chr(10) + "{not json",
+                encoding="utf-8")
+            self.assertEqual([9], herr.predecessor_cycle_numbers(root, [self.meta("old.jsonl")]))

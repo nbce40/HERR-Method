@@ -3,6 +3,20 @@
 The bundle follows semantic versioning. Project state files record the bundle version from which
 they were adopted; the static bundle is upgraded independently from live state.
 
+## 2.3.4 — 2026-08-28
+
+A patch release fixing a defect that **destroys evidence**. No schema change; every ledger written
+under 2.0.0 through 2.3.3 stays valid. Upgrade before performing any ledger succession.
+
+- `claim-cycle` refused nothing when the evidence record it was about to write already existed, so it
+  overwrote it with a blank template and exited 0. The migration this guide has prescribed since
+  2.0.0 — preserve the old ledger, start a successor, record the predecessor — triggers exactly that,
+  because cycle numbering read only the successor and reissued `EVAL-0001` while `EVAL-0001.md` was
+  still on disk. Measured: a 6,159-byte record became a 2,608-byte template, silently. `claim-cycle`
+  now refuses to overwrite, and numbering consults the ledger named by `meta.predecessor`, so a
+  successor continues past the IDs its history already used. An absent, moved or unreadable
+  predecessor contributes nothing and never raises: it is history, not a dependency.
+
 ## 2.3.3 — 2026-08-28
 
 A patch release with one behaviour change, made because an adopting project hit the defect in

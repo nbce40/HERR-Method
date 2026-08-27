@@ -1,6 +1,6 @@
 # HERR Task Brief Template
 
-Version: 2.3.3
+Version: 2.3.4
 
 Use this template when asking an AI to perform software development work under the HERR Method.
 

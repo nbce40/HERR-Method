@@ -21,13 +21,13 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
-BUNDLE_VERSION = "2.3.3"
+BUNDLE_VERSION = "2.3.4"
 # Events record the bundle version that wrote them, so history stays attributable. Validation
 # accepts every version this runtime can read rather than only the current one: pinning by equality
 # would invalidate every ledger written under an earlier bundle the moment the version moved, which
 # would make any release destroy the history it is supposed to carry forward. An unlisted version is
 # still rejected — this widens what is readable, never what is unchecked.
-READABLE_BUNDLE_VERSIONS = frozenset({"2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1", "2.3.2", "2.3.3"})
+READABLE_BUNDLE_VERSIONS = frozenset({"2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.3.1", "2.3.2", "2.3.3", "2.3.4"})
 SCHEMA_VERSION = 2
 RUN_RE = re.compile(r"^RUN-\d{8}T\d{6}Z-[0-9a-f]{8}$")
 CYCLE_RE = re.compile(r"^EVAL-(\d{4,})$")
@@ -876,6 +876,9 @@ def command_claim_cycle(args: argparse.Namespace) -> int:
         if not run_events or run_events[0].get("type") != "run-started" or any(e.get("type") == "run-closed" for e in run_events):
             raise ValueError("run does not exist or is already closed")
         numbers = [int(match.group(1)) for row in rows if (match := CYCLE_RE.fullmatch(str(row.get("cycleId", ""))))]
+        # A successor ledger starts empty, so numbering must consult the predecessor the meta row
+        # names or it restarts at EVAL-0001 and collides with history that is still on disk.
+        numbers.extend(predecessor_cycle_numbers(args.root, rows))
         cycle_id = f"EVAL-{max(numbers, default=0) + 1:04d}"
         lease = iso(now() + timedelta(seconds=run_events[0]["leaseSeconds"]))
         event = {
@@ -894,6 +897,12 @@ def command_claim_cycle(args: argparse.Namespace) -> int:
         if candidate_errors:
             raise ValueError("cycle claim is invalid:\n- " + "\n- ".join(candidate_errors))
         evidence_path = args.root / event["evidence"]
+        if evidence_path.exists():
+            # command_recover already guards its own write with `if not evidence.exists()`; this one
+            # did not, so claiming EVAL-0001 in a successor ledger overwrote the real EVAL-0001
+            # record with a blank template, exit 0, no warning. Following the migration UPGRADING.md
+            # prescribes destroyed evidence (cycle EVAL-0036).
+            raise ValueError(f"refusing to overwrite existing evidence record: {evidence_path}")
         transaction = {"operation":"claim-cycle","event":event,"evidence":event["evidence"]}
         atomic_json(txn, transaction)
         append_event(ledger, event)
@@ -926,6 +935,34 @@ def command_close_cycle(args: argparse.Namespace) -> int:
         append_event(ledger, event)
     print(event["eventId"])
     return 0
+
+
+def predecessor_cycle_numbers(root: Path, rows: list[dict[str, Any]]) -> list[int]:
+    """Cycle numbers already used in the ledger this one succeeds.
+
+    Succession leaves the predecessor's records on disk under their original IDs. Numbering from the
+    successor alone reissues EVAL-0001 while EVAL-0001.md still exists, which is how the migration
+    the method prescribes came to destroy evidence (cycle EVAL-0036). A predecessor that is missing
+    or unreadable contributes nothing rather than raising: it is history, not a dependency.
+    """
+    meta = next((row for row in rows if row.get("type") == "meta"), None)
+    reference = (meta or {}).get("predecessor")
+    if not isinstance(reference, str) or not reference:
+        return []
+    path = root / reference
+    if not path.is_file():
+        return []
+    numbers: list[int] = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            match = CYCLE_RE.fullmatch(str(json.loads(line).get("cycleId", "")))
+            if match:
+                numbers.append(int(match.group(1)))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return numbers
+    return numbers
 
 
 def command_abandon_cycle(args: argparse.Namespace) -> int:

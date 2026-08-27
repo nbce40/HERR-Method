@@ -3,7 +3,7 @@
 > Copy to the project root as `HERR_IMPROVING_LOOP.md`, replace every bracketed field and delete
 > this note. Do not duplicate these values in a host adapter.
 
-HERR bundle version: 2.3.3
+HERR bundle version: 2.3.4
 Status: Living project state
 Configuration owner: [person or governance rule]
 

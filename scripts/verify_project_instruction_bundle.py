@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate HERR bundle 2.3.3 release integrity and cross-layer coherence."""
+"""Validate HERR bundle 2.3.4 release integrity and cross-layer coherence."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "Project_Instructions"
-VERSION = "2.3.3"
+VERSION = "2.3.4"
 ESSENTIAL = {
     "README.md", "HERR_BUNDLE.json", "00_HERR_IMPROVING_LOOP.md",
     "01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md", "04_HERR_SCORECARD_AND_QUALITY_GATES.md",
