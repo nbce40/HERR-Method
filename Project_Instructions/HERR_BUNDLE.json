@@ -1,60 +1,28 @@
 {
   "name": "HERR Project Instruction Bundle",
-  "bundleVersion": "2.3.4",
-  "releasedAt": "2026-08-28",
+  "bundleVersion": "3.2.0",
+  "releasedAt": "2026-12-20",
   "license": "MIT",
-  "ledgerSchemaVersion": 2,
-  "changeTypeRegistryVersion": 1,
   "minimumPython": "3.10",
-  "compatibility": {
-    "ledgerRead": [
-      2
-    ],
-    "ledgerWrite": 2,
-    "readableBundleVersions": [
-      "2.0.0",
-      "2.1.0",
-      "2.2.0",
-      "2.3.0",
-      "2.3.1",
-      "2.3.4"
-    ],
-    "upgradeFromBundle": [
-      "1.x",
-      "2.0.0",
-      "2.1.0",
-      "2.2.0",
-      "2.3.0",
-      "2.3.1"
-    ]
+  "budgets": {
+    "coreWords": 1000,
+    "bundleWords": 6000
   },
   "canonicalFiles": [
     "HERR_BUNDLE.json",
     "README.md",
-    "00_HERR_IMPROVING_LOOP.md",
-    "01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md",
-    "02_HERR_ENGINEERING_CONTROLS.md",
-    "03_HERR_TASK_BRIEF_TEMPLATE.md",
-    "04_HERR_SCORECARD_AND_QUALITY_GATES.md",
-    "05_HERR_PLAYBOOK.md",
-    "06_HERR_CHANGE_REPORT_TEMPLATE.md",
-    "07_HERR_LIVING_SCORECARD_TEMPLATE.md",
-    "08_HERR_GOAL_TEMPLATE.md",
-    "09_HERR_IMPROVING_LOOP_INSTANCE_TEMPLATE.md",
-    "10_HERR_EVAL_CYCLE_TEMPLATE.md",
-    "11_HERR_RUN_REPORT_TEMPLATE.md",
-    "12_HERR_CYCLE_LEDGER_TEMPLATE.jsonl",
-    "13_HERR_LEDGER_SCHEMA.json",
-    "14_HERR_CHANGE_TYPE_REGISTRY.json",
-    "15_HERR_DATA_HANDLING.md",
-    "16_HERR_HOST_ADAPTERS.md",
-    "AGENTS.md.template",
+    "HERR_CORE.md",
+    "HERR_CHECKLISTS.md",
+    "HERR_CYCLE.md",
+    "HERR_SCORECARD.md",
+    "herr.py",
+    "templates/HERR_PROJECT.md",
+    "templates/WORK_QUEUE.md",
     "CLAUDE.md.template",
+    "AGENTS.md.template",
+    "skills/herr-cycles/SKILL.md",
     "CHANGELOG.md",
     "UPGRADING.md",
-    "LICENSE",
-    "herr.py",
-    "verify_herr_adoption.py",
-    "skills/herr-cycles/SKILL.md"
+    "LICENSE"
   ]
 }

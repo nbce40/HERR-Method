@@ -1,52 +1,22 @@
 ---
 name: herr-cycles
-description: Run this adopted project's HERR improvement cycles or show its living HERR scorecard. Use for “run eval N cycles”, “run N evaluation/improving/HERR cycles”, “run eval 30 cycles” and “show scorecard”. Do not use when eval explicitly means machine-learning evaluation, training evaluation, a benchmark or a native test run, or for one ad-hoc change outside a cycle run. If HERR and ML-eval meanings are both materially plausible, ask one concise clarifying question.
+description: Run this project's HERR cycles. Use for "run N cycles", "run eval N cycles", "run N evaluation, improving or HERR cycles" in any word order (they all mean the same) and for "show HERR status". Do not use when eval means a machine-learning evaluation, a benchmark or a native test run, or for a single light change. If both meanings fit, ask one short question.
 ---
 
-# HERR cycles — project adapter
+# HERR cycles
 
-HERR bundle version: 2.3.4
+HERR bundle version: 3.2.0
 
-This adapter contains no project gates, thresholds or state. The authoritative protocol is
-`Project_Instructions/00_HERR_IMPROVING_LOOP.md`; live configuration is
-`HERR_IMPROVING_LOOP.md`.
+1. Follow `Project_Instructions/HERR_CYCLE.md`. `Project_Instructions/HERR_CORE.md` applies
+   throughout.
+2. Start with `git status --short` and `python Project_Instructions/herr.py status`, then read
+   `WORK_QUEUE.md` and `HERR_PROJECT.md` only.
+3. N is a maximum. Take items from the top of `WORK_QUEUE.md`, then the lowest dimension's gap;
+   open and close the run with a scoring round (`HERR_SCORECARD.md`).
+4. Per cycle: `herr.py register` before the first edit, build, measure the falsifier, fill in the
+   record file, `herr.py close`, commit.
+5. Stop on the conditions in `HERR_CYCLE.md` §5 and give the run report in the conversation.
 
-## Run mode
-
-1. Read in full `Project_Instructions/00_HERR_IMPROVING_LOOP.md`, `HERR_GOAL.md`,
-   `HERR_IMPROVING_LOOP.md` and `LIVING_SCORECARD.md`.
-2. Read current ledger state and applicable `HERR_PLAYBOOK.md` rules. Inspect repository status and
-   preserve unrelated work.
-3. Run `python Project_Instructions/verify_herr_adoption.py`. Stop as `adoption-error` if it fails.
-4. Treat N as a maximum and apply the lower project resource limit. A satisfied goal closes a
-   zero-cycle run.
-5. Start the run with `herr.py start-run`. For each cycle, use `herr.py claim-cycle` before remedy
-   edits, run the exact registered `GATE-*` and `TRIP-*` entries from the live instance, measure the
-   registered falsifier and close with `herr.py close-cycle`.
-6. `baseline-established` and `gap-closed` are distinct from `no-change` and do not count toward
-   exhaustion. Use `gap-closed` when the registered gap closed but the target term did not move.
-7. Record a disposition for every remedy. Restore or isolate worsened/blocked/null experimental
-   changes as required by the protocol.
-8. Evaluate stop conditions after every terminal event. Do not invent work to reach N.
-9. Write the run report from template `11`, close the run with `herr.py close-run`, then run
-   `herr.py validate`.
-10. Commit only with separate authority.
-
-If a transaction or lease is interrupted, use `herr.py recover`; do not append a competing cycle.
-
-## Hard rules
-
-- Stable `TERM-*`, `GAP-*`, `GATE-*`, `TRIP-*`, run, cycle and event IDs are mandatory.
-- Gates and thresholds come only from `HERR_IMPROVING_LOOP.md`.
-- Missing evidence is `unscored`/`unmeasured`, never a plausible value.
-- Passing gates is not proof that an objective term moved.
-- The locked applicability denominator changes only through an owner-approved `APP-*` decision.
-- Do not edit ledger history. Append a correction or abandonment event.
-- Apply `Project_Instructions/15_HERR_DATA_HANDLING.md`; never persist secrets or unnecessary raw
-  personal data in HERR records.
-
-## Scorecard mode
-
-Render only from `LIVING_SCORECARD.md`: term values/targets/uncertainty, heuristic score/band/date,
-composite with coverage and applicability decision, gaps, goal clauses and every applicable
-unscored item. Never reconstruct current state from prose, memory or successful cycles alone.
+For "show HERR status", run `python Project_Instructions/herr.py status` and report what it prints.
+For "show the scorecard", show `SCORECARD.md` after `herr.py scorecard --check`; for "score" or
+"evaluate", run a round as `Project_Instructions/HERR_SCORECARD.md` says.

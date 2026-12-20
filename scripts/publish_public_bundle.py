@@ -42,22 +42,20 @@ PUBLIC_SET = [
     "tests",
     ".github",
     "scripts/verify_project_instruction_bundle.py",
-    "scripts/verify_docx_structure.py",
-    "scripts/sync_docx_v2_2.py",
     "scripts/publish_public_bundle.py",
+    "scripts/refusal_coverage.py",
     "README.md",
     "LICENSE",
     ".gitattributes",
-    "HERR_Loop_AI_Software_Development_Process.md",
-    "Engineering_Controls_For_AI_Assisted_Software_Development.md",
-    "HERR_Loop_AI_Software_Development_Process.docx",
-    "HERR_Method_for_AI_Assisted_Software_Development.docx",
 ]
 
 # The private remainder. A declared public path may not be, or lie under, any of these. Prefixes
 # ending in a dash cover the dated render folders.
 PRIVATE_PATHS = [
+    "archive",
+    "PLATFORM_RECOMMENDATION.md",
     "Evolution_Cycles",
+    "HERR_Cycles",
     "GOAL.md",
     "LIVING_SCORECARD.md",
     "HERR_METHOD_PLAYBOOK.md",

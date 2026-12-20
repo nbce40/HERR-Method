@@ -1,13 +1,25 @@
-# Repository instructions
+# <Project name>: instructions for coding agents
 
-- Read `Project_Instructions/01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md` before development work.
-- Treat `Project_Instructions/00_HERR_IMPROVING_LOOP.md` as authoritative for HERR multi-cycle
-  requests. Live project state is in `HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md`,
-  `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` and `HERR_Cycles/`.
-- Run the exact verification gates defined in `HERR_IMPROVING_LOOP.md`; never duplicate or infer
-  them here.
-- Invoke the `herr-cycles` skill for `run eval N cycles`, `run N HERR cycles` or `show scorecard`.
-  Preserve explicit ML-evaluation or benchmark meanings; clarify only a material ambiguity.
-- Before completion, run `python Project_Instructions/herr.py validate` and the project's named
-  gates. Do not claim a check passed unless it ran.
-- Preserve unrelated work and obey the goal's human-decision and destructive-action hard stops.
+<!-- Copy to the project root as AGENTS.md (Codex and other agents that read AGENTS.md) and replace
+     every <...>. Keep it to one screen. If the project also has CLAUDE.md, keep the two in step or
+     have one point to the other. -->
+
+Read `Project_Instructions/HERR_CORE.md` before any change and follow its safety floor.
+
+- **Light change** (default): change, tests, gates green, one commit `Light: <what changed>`.
+- **HERR cycle**: `WORK_QUEUE.md` items, then the scorecard's largest gap, and "run N cycles"; follow
+  `Project_Instructions/HERR_CYCLE.md` (scoring rounds: `HERR_SCORECARD.md`).
+- **High-risk** changes also apply the matching section of `Project_Instructions/HERR_CHECKLISTS.md`.
+
+Non-negotiables:
+
+- <Project-specific rule.>
+- <Where secrets live and where they must never appear.>
+
+Gates (also in `HERR_PROJECT.md`):
+
+- `<test command>`
+- `<lint and type command>`
+- `<build command>`
+
+Deployment target: <host, container or service; how to deploy and verify; or "not deployed".>

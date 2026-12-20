@@ -1,11 +1,44 @@
-# Repository instructions
+# <Project name>: instructions for Claude
 
-Use `Project_Instructions/01_HERR_AI_DEVELOPMENT_INSTRUCTIONS.md` for normal development work and
-`Project_Instructions/00_HERR_IMPROVING_LOOP.md` for HERR multi-cycle work. Read live state from
-`HERR_GOAL.md`, `HERR_IMPROVING_LOOP.md`, `LIVING_SCORECARD.md`, `HERR_PLAYBOOK.md` and
-`HERR_Cycles/`; do not copy state into this file.
+<!-- Copy to the project root as CLAUDE.md and replace every <...>. Keep it to one screen: prune
+     before you add. Project facts live here; the method lives in Project_Instructions/. -->
 
-For `run eval N cycles`, `run N HERR cycles` or `show scorecard`, use the `herr-cycles` project
-skill when available. Gates and thresholds come only from `HERR_IMPROVING_LOOP.md`. Preserve an
-explicit machine-learning evaluation or benchmark meaning. Validate the ledger with
-`python Project_Instructions/herr.py validate` and never claim an unrun check passed.
+## 1. What this is
+
+<One or two sentences: what the software does and who uses it.>
+
+## 2. Non-negotiables
+
+- <Project-specific rule that must never be broken, for example "no database writes from the web app".>
+- <Where secrets live and where they must never appear.>
+
+## 3. Method
+
+@Project_Instructions/HERR_CORE.md
+
+Pick a mode at the start and say which (core §1). "Run N cycles", eval, evaluation, improving and
+HERR cycles all mean `Project_Instructions/HERR_CYCLE.md`.
+
+## 4. Run and test
+
+| Gate | Command |
+|---|---|
+| <Tests> | `<command>` |
+| <Lint and types> | `<command>` |
+| <Build> | `<command>` |
+
+The same commands are listed in `HERR_PROJECT.md`, which `herr.py close` runs.
+
+## 5. Large files: search, never read whole
+
+- `<path>`: <what it holds>.
+
+## 6. Deployment target
+
+<Where the software runs (host, container or service), how to deploy and how to verify live. Delete
+this section if the project is not deployed.>
+
+## 7. Commit and push
+
+Stage your own files by name. Push when the gates are green. Deploy once per session, then verify
+live once.
