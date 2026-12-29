@@ -359,6 +359,8 @@ def run_gates(project: Project) -> dict[str, str]:
         except subprocess.TimeoutExpired:
             if group:
                 os.killpg(process.pid, 9)
+            elif os.name == "nt":  # kill() ends only the shell there; taskkill /T ends what it started
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
             process.kill()
             process.stdout.close()  # never read on: a child the gate detached may hold the pipe open
             process.wait()

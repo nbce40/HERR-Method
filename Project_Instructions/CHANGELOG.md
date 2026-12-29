@@ -8,6 +8,8 @@ archive.
 - **Local first** (owner's decision, 2026-12-29): a system is built and verified in a local
   development environment and ported to a server when it goes into operation. Checklist F and the
   project template's deployment section say so.
+- On Windows a gate that outlives its timeout is ended together with the processes it started;
+  before, only its shell was ended and the run waited for the rest.
 
 ## 3.4.0 — 2026-12-22
 

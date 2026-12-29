@@ -6,6 +6,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -785,7 +786,8 @@ class GitAware(HerrTestCase):
         (below / "HERR_PROJECT.md").write_text((self.tmp / "HERR_PROJECT.md").read_text(encoding="utf-8"),
                                                encoding="utf-8")
         self.assertEqual(self.herr("--root", str(below), "gates")[0], 0)
-        for name in ("beside.txt", 'quo"te.txt'):  # the second is a name git quotes unless asked not to
+        # The second is a name git quotes unless asked not to; Windows does not allow it in a file name.
+        for name in ("beside.txt", 'quo"te.txt')[:1 if os.name == "nt" else 2]:
             (self.tmp / name).write_text(FAKE_SECRETS["GitHub token"] + "\n", encoding="utf-8")
             code, out = self.herr("--root", str(below), "gates")
             self.assertEqual(code, 1, out)
