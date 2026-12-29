@@ -97,7 +97,8 @@ def check(errors: list[str]) -> None:
     core = word_count("HERR_CORE.md")
     if core > budgets.get("coreWords", 0):
         errors.append(f"HERR_CORE.md has {core} words, over its budget of {budgets.get('coreWords')}")
-    total = sum(word_count(n) for n in prose)
+    # The changelog is history, not instruction: the owner took it out of the count on 2026-12-22.
+    total = sum(word_count(n) for n in prose if n != "CHANGELOG.md")
     if total > budgets.get("bundleWords", 0):
         errors.append(f"the bundle's prose has {total} words, over its budget of {budgets.get('bundleWords')}")
 

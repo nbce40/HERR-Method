@@ -5,7 +5,7 @@ description: Run this project's HERR cycles. Use for "run N cycles", "run eval N
 
 # HERR cycles
 
-HERR bundle version: 3.2.0
+HERR bundle version: 3.4.0
 
 1. Follow `Project_Instructions/HERR_CYCLE.md`. `Project_Instructions/HERR_CORE.md` applies
    throughout.

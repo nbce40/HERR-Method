@@ -22,4 +22,4 @@ Gates (also in `HERR_PROJECT.md`):
 - `<lint and type command>`
 - `<build command>`
 
-Deployment target: <host, container or service; how to deploy and verify; or "not deployed".>
+Deployment: see `HERR_PROJECT.md`, `## Deployment target`; deploy only as core §2.5 allows.

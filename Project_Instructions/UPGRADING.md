@@ -1,8 +1,38 @@
 # Upgrading HERR
 
-## From 3.0 or 3.1
+## From 3.3
 
-The ledger, records and commands are unchanged. Replace `Project_Instructions/` with the current bundle.
+Replace `Project_Instructions/`, set the `HERR bundle version:` line in `HERR_PROJECT.md` and copy
+the skill file, as below. Then:
+
+- Copy `## Design notes`, `## State outside the repository` and the `## Deployment target` table
+  from `templates/HERR_PROJECT.md` and answer each; `check` does not ask an existing project for
+  them. Until the owner's table exists, an agent deploys nowhere unasked. Replace the deployment
+  section of your `CLAUDE.md` with the template's pointer, so the table is the only place. Replace a "Deploy once per session" line in your `CLAUDE.md` or
+  `AGENTS.md` with the template's wording.
+- Run `herr.py gates`. The gate table is read more strictly: a row needs its leading bar, a third
+  cell holds only a needed path inside the project, and `Order` is sequential or parallel.
+- A cycle closes as improved only when one of the project's own gates ran; the secret scan alone
+  does not count. `close` asks for `--gates-changed` when the table or a needed path differs from
+  the one registered.
+- A look-alike secret in a record is excused by `herr:allow` on its line; the marker words
+  (fixture, example and the like) no longer excuse it. Run `herr.py validate`: for a ledger row
+  that relied on a marker word, follow the `correct` command it prints.
+- Several open cycles are valid after a merge; `status` names each, and `close --cycle` picks one.
+
+## From 3.0, 3.1 or 3.2
+
+The steps under "From 3.3" apply as well.
+
+Replace `Project_Instructions/` with the current bundle, then set the `HERR bundle version:` line
+in `HERR_PROJECT.md` to it; `herr.py check` fails until the two agree and no template placeholder
+is left in a live file. Copy `skills/herr-cycles/SKILL.md` over the installed one. Records stay.
+`HERR_Cycles/ledger.jsonl` is read first and never written again: every new row goes to one file
+per cycle under `HERR_Cycles/ledger/`, and new IDs carry a suffix, so a script that reads the
+ledger must read both. In the gate table every command is in backticks and now runs whole, pipes
+included, so run `herr.py gates` and expect a piped gate's result to change; no name repeats and a
+third column holds only a needed path in backticks. `register --claim` is gone. In a git checkout
+the gate run adds an `added secrets` gate; mark a look-alike line with `herr:allow`.
 To use the scorecard, copy the `## Dimensions` table from `templates/HERR_PROJECT.md` into
 `HERR_PROJECT.md`, keep three to nine dimensions and score a first round (`HERR_SCORECARD.md`).
 `herr.py init` adds any live file that is missing and leaves the others alone.
@@ -27,8 +57,8 @@ and readable; new cycles start a new ledger.
 5. **Shorten `CLAUDE.md` or `AGENTS.md`** to the new template. Keep project non-negotiables; drop
    method text that now lives in `HERR_CORE.md`. Search the checks for the file name first and keep
    every value they assert in it.
-6. **Run `python Project_Instructions/herr.py check`.** The first `register` writes
-   `HERR_Cycles/ledger.jsonl`, a new file beside the frozen one. Cycle numbering restarts at
+6. **Run `python Project_Instructions/herr.py check`.** The first `register` creates
+   `HERR_Cycles/ledger/`, one file per cycle, beside the frozen ledger. Cycle numbering restarts at
    `EVAL-0001`; if that would collide with old record names, move the old records to the archive
    first.
 

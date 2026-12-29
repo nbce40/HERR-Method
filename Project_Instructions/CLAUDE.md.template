@@ -35,10 +35,10 @@ The same commands are listed in `HERR_PROJECT.md`, which `herr.py close` runs.
 
 ## 6. Deployment target
 
-<Where the software runs (host, container or service), how to deploy and how to verify live. Delete
-this section if the project is not deployed.>
+See `HERR_PROJECT.md`, `## Deployment target`: the environments, their commands and whether you may
+deploy unasked.
 
 ## 7. Commit and push
 
-Stage your own files by name. Push when the gates are green. Deploy once per session, then verify
+Stage your own files by name. Push when the gates are green. Deploy only as core §2.5 allows, at most once per session, then verify
 live once.

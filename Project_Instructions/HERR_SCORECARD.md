@@ -1,6 +1,6 @@
 # HERR Scorecard
 
-Version: 3.2.0 · Load for a scoring round only
+Version: 3.4.0 · Load for a scoring round only
 
 The scorecard closes the HERR loop: **evaluate** each dimension against fresh evidence, **remedy** the
 largest gap, **reflect** by scoring again. Each dimension scores 0 to 100. The score says where the
@@ -8,7 +8,9 @@ project stands; the gap says what to do next; the reference says which change mo
 
 ## 1. Dimensions
 
-`HERR_PROJECT.md` declares them in a `## Dimensions` table: the name, and what a score of 100 means.
+`HERR_PROJECT.md` declares them in a `## Dimensions` table: the name, what a score of 100 means
+and, optionally, a **Target**: the score at which the owner wants no more gap-driven cycles (100
+when left empty).
 Keep three to nine dimensions that matter to the owner. A dimension nobody would act on is deleted.
 
 ## 2. A scoring round

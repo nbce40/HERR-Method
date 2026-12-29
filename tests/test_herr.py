@@ -1,4 +1,4 @@
-"""Tests for the HERR 3.0 bundle and its helper, herr.py. Standard library only."""
+"""Tests for the HERR bundle and its helper, herr.py. Standard library only."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -94,8 +95,7 @@ class HerrTestCase(unittest.TestCase):
         record.write_text(text, encoding="utf-8")
 
     def ledger(self) -> list[dict]:
-        path = self.tmp / "HERR_Cycles" / "ledger.jsonl"
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        return herr.Project(self.tmp).rows()
 
     def set_gate(self, command: str) -> None:
         (self.tmp / "HERR_PROJECT.md").write_text(project_file(f"| tests | `{command}` |"), encoding="utf-8")
@@ -104,7 +104,7 @@ class HerrTestCase(unittest.TestCase):
 class CycleLifecycle(HerrTestCase):
     def test_full_cycle_is_recorded_and_valid(self):
         cycle = self.register()
-        self.assertEqual(cycle, "EVAL-0001")
+        self.assertRegex(cycle, r"^EVAL-0001-[a-z0-9]{3}$")
         self.fill_record(cycle)
         code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "0 of 3")
         self.assertEqual(code, 0, out)
@@ -113,7 +113,7 @@ class CycleLifecycle(HerrTestCase):
         self.assertEqual(rows[1]["gates"], {"tests": "pass"})
         self.assertIn("## Outcome", (self.tmp / "HERR_Cycles" / f"{cycle}.md").read_text(encoding="utf-8"))
         self.assertEqual(self.herr("validate")[0], 0)
-        self.assertEqual(self.register(), "EVAL-0002")
+        self.assertRegex(self.register(), r"^EVAL-0002-[a-z0-9]{3}$")
 
     def test_second_registration_while_open_is_refused(self):
         self.register()
@@ -139,6 +139,382 @@ class CycleLifecycle(HerrTestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self.ledger()[-1]["gates"], {"tests": "FAIL"})
 
+    # EVAL-0009: gates that need local-only state, hang or share state.
+
+    def gate_table(self, rows: str, settings: str = "") -> None:
+        text = project_file(rows).replace("| Gate | Command |\n|---|---|", "| Gate | Command | Needs |\n|---|---|---|")
+        (self.tmp / "HERR_PROJECT.md").write_text(text.replace("## Hard stops", settings + "\n\n## Hard stops"),
+                                                  encoding="utf-8")
+
+    def test_gate_whose_needed_path_is_absent_is_not_run_and_is_reported(self):
+        ok, bad = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "import sys; sys.exit(3)"'
+        self.gate_table(f"| tests | `{ok}` | |\n| publish | `{bad}` | `private.list` |")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 0, out)
+        self.assertIn("publish: not run (private.list is absent", out)
+        self.assertIn("Gates: pass, publish not run", out)
+        cycle = self.register()
+        self.fill_record(cycle)
+        code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.ledger()[-1]["gates"], {"tests": "pass", "publish": "not run"})
+        self.assertIn("publish not run", (self.tmp / "HERR_Cycles" / f"{cycle}.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.herr("validate")[0], 0)
+        # With the needed path present the gate runs as any other, and here it fails.
+        (self.tmp / "private.list").write_text("x", encoding="utf-8")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("publish: FAIL (exit 3)", out)
+
+    def test_improved_refused_when_no_gate_ran(self):
+        ok = f'"{sys.executable}" -c "pass"'
+        self.gate_table(f"| tests | `{ok}` | `absent.file` |")
+        self.assertEqual(self.herr("gates")[0], 1)
+        cycle = self.register()
+        self.fill_record(cycle)
+        code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+        self.assertEqual(code, 1)
+        self.assertIn("none ran", out)
+
+    def test_gate_that_outlives_the_timeout_fails(self):
+        slow = f'"{sys.executable}" -c "import time; time.sleep(30)"'
+        self.gate_table(f"| tests | `{slow}` | |", "Timeout: 1")
+        started = time.monotonic()
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("tests: FAIL (exit timeout after 1 s)", out)
+        self.assertLess(time.monotonic() - started, 15)
+
+    def test_timeout_must_be_whole_seconds(self):
+        for value in ("5m", "0"):
+            self.gate_table("| tests | `x` | |", f"Timeout: {value}")
+            code, out = self.herr("gates")
+            self.assertEqual(code, 1)
+            self.assertIn("not a whole number of seconds", out)
+
+    def test_sequential_order_runs_gates_one_at_a_time_in_table_order(self):
+        # The second gate passes only if the first has finished writing its file.
+        first = f'"{sys.executable}" -c "import time,pathlib; time.sleep(0.5); pathlib.Path(\'built\').write_text(\'x\')"'
+        second = f'"{sys.executable}" -c "import sys,pathlib; sys.exit(0 if pathlib.Path(\'built\').exists() else 4)"'
+        rows = f"| build | `{first}` | |\n| tests | `{second}` | |"
+        self.gate_table(rows)
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)  # in parallel, the test gate does not see the build
+        (self.tmp / "built").unlink()
+        self.gate_table(rows, "Order: sequential")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 0, out)
+
+    # EVAL-0010: a gate command runs as written.
+
+    def test_gate_command_holding_a_pipe_runs_whole(self):
+        emit = f'"{sys.executable}" -c "print(1)"'
+        fail_on_input = f'"{sys.executable}" -c "import sys; sys.exit(5 if sys.stdin.read().strip() else 0)"'
+        # Cut at the pipe, this gate would be `print(1)` alone and pass.
+        self.set_gate(f"{emit} | {fail_on_input}")
+        self.assertEqual(herr.Project(self.tmp).gates()["tests"], f"{emit} | {fail_on_input}")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("tests: FAIL (exit 5)", out)
+        # Cut at the pipe, this one would fail; whole, the `||` recovers.
+        self.set_gate(f'"{sys.executable}" -c "import sys; sys.exit(2)" || {emit}')
+        self.assertEqual(self.herr("gates")[0], 0)
+
+    def test_piped_command_keeps_its_needs_column(self):
+        emit = f'"{sys.executable}" -c "print(1)"'
+        self.gate_table(f"| tests | `{emit} | {emit}` | `absent.file` |\n| lint | `{emit} | {emit}` | |")
+        project = herr.Project(self.tmp)
+        self.assertEqual(project.gates(), {"tests": f"{emit} | {emit}", "lint": f"{emit} | {emit}"})
+        self.assertEqual(project.gate_needs(), {"tests": "absent.file"})
+
+    def test_gate_table_written_wrongly_is_refused_not_read_as_less(self):
+        # EVAL-0024 (Q14): each of these ran the gates as if nothing were wrong, or gave a wrong reason.
+        ok = f'"{sys.executable}" -c "pass"'
+        for rows, setting, reason in (
+                (f"| tests | `{ok}` | |", "Order: serial", "neither sequential nor parallel"),
+                (f"| tests | `{ok}` | |\nlint | `exit 1` |", "", "cannot be read"),
+                (f"| tests | `{ok}` | |\n| gate | `exit 1` | |", "", "FAIL"),
+                (f"| tests | `{ok}` | fast |", "", "third cell"),
+                (f"| tests | `{ok}` | |", "Timeout = 5m", "not a whole number of seconds")):
+            with self.subTest(reason=reason):
+                self.gate_table(rows, setting)
+                code, out = self.herr("gates")
+                self.assertEqual(code, 1, out)
+                self.assertIn(reason, out)
+
+    def test_secret_scan_alone_does_not_count_as_a_gate_that_ran(self):
+        # Found by the challenger of round close-7: every project gate 'not run', yet improved closed.
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp, check=True)
+        self.gate_table(f'| tests | `"{sys.executable}" -c "pass"` | `absent.file` |')
+        cycle = self.register()
+        self.fill_record(cycle)
+        code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+        self.assertIn("added secrets: pass", out)
+        self.assertEqual(code, 1, out)
+        self.assertIn("a gate failed or none ran", out)
+
+    def test_needed_path_that_differs_between_checkouts_is_not_called_a_changed_table(self):
+        # EVAL-0035 (Q18): a clone without the path got 'the gate table changed' and a note at register.
+        ok = f'"{sys.executable}" -c "pass"'
+        self.gate_table(f"| tests | `{ok}` | |\n| publish | `{ok}` | `private.list` |")
+        (self.tmp / "private.list").write_text("x\n", encoding="utf-8")
+        cycle = self.register()
+        self.fill_record(cycle)
+        (self.tmp / "private.list").unlink()
+        close = ("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")
+        code, out = self.herr(*close)
+        self.assertEqual(code, 1, out)
+        self.assertIn("needed path was present", out)
+        self.assertNotIn("the gate table in HERR_PROJECT.md changed", out)
+        self.assertEqual(self.herr(*close, "--gates-changed", "private.list is not in this clone")[0], 0)
+        code, out = self.herr("register", "--target", "T", "--lever", "L", "--prediction", "P", "--falsifier", "F")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Note:", out)
+
+    def test_gate_table_changed_between_cycles_is_noted_at_register(self):
+        # EVAL-0027 (Q14): close compares with the table at registration, so a change made before it hid.
+        ok = f'"{sys.executable}" -c "pass"'
+        self.gate_table(f"| tests | `{ok}` | |")
+        first = self.register()
+        self.fill_record(first)
+        self.assertEqual(self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")[0], 0)
+        code, out = self.herr("register", "--target", "T", "--lever", "L", "--prediction", "P", "--falsifier", "F")
+        self.assertNotIn("Note:", out)
+        second = out.split()[1].rstrip(".")
+        self.assertNotIn("gatesChangedSince", self.ledger()[-1])
+        self.fill_record(second)
+        self.assertEqual(self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")[0], 0)
+        self.gate_table(f"| tests | `{ok} ` | |\n| extra | `{ok}` | |")
+        code, out = self.herr("register", "--target", "T", "--lever", "L", "--prediction", "P", "--falsifier", "F")
+        self.assertIn(f"Note: the gate table is not the one {second} was registered under.", out)
+        self.assertEqual(self.ledger()[-1]["gatesChangedSince"], second)
+        # A registered row whose fingerprint was cut is reported.
+        file = self.tmp / "HERR_Cycles" / "ledger" / f"{second}.jsonl"
+        file.write_text(file.read_text(encoding="utf-8").replace('"gatesHash"', '"gone"'), encoding="utf-8")
+        code, out = self.herr("validate")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{second} has no gatesHash", out)
+
+    def test_summary_line_says_fail_when_a_gate_fails(self):
+        # EVAL-0037: found unheld by scripts/mutation_check.py; the summary is what a reader sees last.
+        self.gate_table(f'| tests | `"{sys.executable}" -c "import sys; sys.exit(3)"` | |')
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.splitlines()[-1], "Gates: FAIL")
+
+    def test_gate_that_could_never_check_anything_is_refused(self):
+        # EVAL-0026 (Q14): a blank command passes; a needed path that cannot exist switches a gate off.
+        ok = f'"{sys.executable}" -c "pass"'
+        for row, reason in (("| tests | ` ` | |", "blank command"), (f"| tests | `{ok}` | `*.terms` |", "no wildcard"),
+                            (f"| tests | `{ok}` | `/etc/absent` |", "inside the project"),
+                            (f"| tests | `{ok}` | `../absent` |", "inside the project")):
+            with self.subTest(row=row):
+                self.gate_table(row)
+                for command in ("gates", "check"):
+                    code, out = self.herr(command)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn(reason, out)
+
+    def test_gate_row_without_backticks_is_refused_not_dropped(self):
+        ok = f'"{sys.executable}" -c "pass"'
+        (self.tmp / "HERR_PROJECT.md").write_text(project_file(f"| tests | `{ok}` |\n| lint | exit 1 |"),
+                                                  encoding="utf-8")
+        for command in ("gates", "check"):
+            code, out = self.herr(command)
+            self.assertEqual(code, 1, out)
+            self.assertIn("has no command in backticks", out)
+
+    def test_repeated_gate_name_is_refused(self):
+        ok, bad = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "import sys; sys.exit(3)"'
+        (self.tmp / "HERR_PROJECT.md").write_text(project_file(f"| tests | `{bad}` |\n| tests | `{ok}` |"),
+                                                  encoding="utf-8")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("listed twice", out)
+
+    # EVAL-0011: a cycle that changes the gates that judge it must say so.
+
+    def test_gate_table_changed_mid_cycle_needs_a_recorded_reason(self):
+        ok, trivial = f'"{sys.executable}" -c "pass"', f'"{sys.executable}" -c "0"'
+        changes = {
+            "command": lambda: self.gate_table(f"| tests | `{trivial}` | |\n| lint | `{ok}` | |"),
+            "needs": lambda: self.gate_table(f"| tests | `{ok}` | `absent.file` |\n| lint | `{ok}` | |"),
+            "removed gate": lambda: self.gate_table(f"| tests | `{ok}` | |"),
+            "setting": lambda: self.gate_table(f"| tests | `{ok}` | |\n| lint | `{ok}` | |", "Timeout: 5"),
+        }
+        for label, change in changes.items():
+            with self.subTest(label):
+                self.gate_table(f"| tests | `{ok}` | |\n| lint | `{ok}` | |")
+                cycle = self.register()
+                self.fill_record(cycle)
+                change()
+                code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+                self.assertEqual(code, 1, out)
+                self.assertIn("gate table in HERR_PROJECT.md changed", out)
+                self.assertEqual(self.ledger()[-1]["type"], "registered")
+                code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m",
+                                      "--gates-changed", f"{label}: owner asked")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.ledger()[-1]["gatesChanged"], f"{label}: owner asked")
+                self.assertIn(f"The gate table changed during this cycle: {label}: owner asked",
+                              (self.tmp / "HERR_Cycles" / f"{cycle}.md").read_text(encoding="utf-8"))
+
+    def test_gate_changes_the_closing_challenger_found_unheld(self):
+        ok = f'"{sys.executable}" -c "pass"'
+        two = f"| tests | `{ok}` | |\n| lint | `{ok}` | `kept.out` |"
+        changes = {
+            "order": lambda: self.gate_table(two, "Order: sequential"),
+            "renamed gate": lambda: self.gate_table(two.replace("| lint |", "| style |")),
+            "needed path removed": lambda: (self.tmp / "kept.out").unlink(),
+            "gates heading renamed back": lambda: self.gate_table(two.replace("pass", "0")),
+        }
+        for label, change in changes.items():
+            with self.subTest(label):
+                self.gate_table(two)
+                (self.tmp / "kept.out").write_text("x", encoding="utf-8")
+                path = self.tmp / "HERR_PROJECT.md"
+                if label.startswith("gates heading"):  # registered while the section could not be found
+                    path.write_text(path.read_text(encoding="utf-8").replace("## Gates", "## Gatez"), encoding="utf-8")
+                cycle = self.register()
+                self.fill_record(cycle)
+                change()
+                close = ("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+                # EVAL-0035: a needed path gone is refused in its own words; the table did not change.
+                said = "needed path was present" if label == "needed path removed" else "gate table in HERR_PROJECT.md changed"
+                self.assertIn(said, self.herr(*close)[1])
+                self.assertIn(said, self.herr(*close, "--gates-changed", "  ")[1])
+                self.assertEqual(self.herr(*close, "--gates-changed", "meant")[0], 0)
+
+    def test_close_without_a_project_file_is_refused_not_crashed(self):
+        cycle = self.register()
+        self.fill_record(cycle)
+        (self.tmp / "HERR_PROJECT.md").unlink()
+        code, out = self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")
+        self.assertEqual(code, 1)
+        self.assertIn("HERR_PROJECT.md is missing", out)
+
+    @unittest.skipUnless(herr.os.name == "posix", "process groups")
+    def test_timeout_bounds_a_gate_that_leaves_a_detached_child(self):
+        child = "import time; time.sleep(20)"
+        gate = (f'"{sys.executable}" -c "import subprocess, sys, time; '
+                f"subprocess.Popen([sys.executable, '-c', '{child}'], start_new_session=True); time.sleep(20)\"")
+        self.gate_table(f"| tests | `{gate}` | |", "Timeout: 1")
+        started = time.monotonic()
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("timeout after 1 s", out)
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_unchanged_gate_table_closes_with_no_flag_even_when_reworded(self):
+        cycle = self.register()
+        self.fill_record(cycle)
+        path = self.tmp / "HERR_PROJECT.md"
+        path.write_text(path.read_text(encoding="utf-8").replace("Ship it.", "Ship it soon."), encoding="utf-8")
+        code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("gatesChanged", self.ledger()[-1])
+
+    def test_cycle_registered_by_an_earlier_tool_still_closes(self):
+        cycle = self.register()
+        self.fill_record(cycle)
+        ledger = self.tmp / "HERR_Cycles" / "ledger" / f"{cycle}.jsonl"
+        row = json.loads(ledger.read_text(encoding="utf-8"))
+        self.assertEqual(len(row.pop("gatesHash")), 16)
+        ledger.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        self.set_gate(f'"{sys.executable}" -c "0"')
+        self.assertEqual(self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")[0], 0)
+
+    # EVAL-0013: a lost record does not leave the ledger stuck.
+
+    def test_cycle_whose_record_was_lost_can_be_ended_as_blocked(self):
+        cycle = self.register()
+        record = self.tmp / "HERR_Cycles" / f"{cycle}.md"
+        record.unlink()
+        for outcome in ("improved", "no-change", "blocked"):  # blocked here runs the gates
+            code, out = self.herr("close", "--outcome", outcome, "--fired", "no", "--measured", "m")
+            self.assertEqual(code, 1, out)
+            self.assertIn("is missing", out)
+            self.assertFalse(record.exists())
+        code, out = self.herr("close", "--outcome", "blocked", "--fired", "no", "--measured", "record lost",
+                              "--no-gates")
+        self.assertEqual(code, 0, out)
+        text = record.read_text(encoding="utf-8")
+        self.assertIn("was lost before it was committed", text)
+        self.assertIn("Add a guard", text)
+        self.assertIn("**blocked**", text)
+        self.assertEqual(self.ledger()[-1]["outcome"], "blocked")
+        self.assertEqual(self.herr("validate")[0], 0)
+        self.assertTrue(self.register().startswith("EVAL-0002-"))
+
+    # EVAL-0014: the outcome word agrees with the falsifier.
+
+    def test_improved_with_the_falsifier_fired_needs_a_recorded_reason(self):
+        cycle = self.register()
+        self.fill_record(cycle)
+        close = ("close", "--outcome", "improved", "--fired", "yes", "--measured", "m")
+        for extra in ((), ("--despite", "  ")):
+            code, out = self.herr(*close, *extra)
+            self.assertEqual(code, 1, out)
+            self.assertIn("the falsifier fired", out)
+        code, out = self.herr(*close, "--despite", "smaller than predicted")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.ledger()[-1]["despite"], "smaller than predicted")
+        self.assertIn("falsifier fired: yes (improved all the same: smaller than predicted)",
+                      (self.tmp / "HERR_Cycles" / f"{cycle}.md").read_text(encoding="utf-8"))
+        self.assertIn(f"{cycle} improved (falsifier fired)", self.herr("status")[1])
+        self.assertEqual(self.herr("validate")[0], 0)
+
+    def test_other_closes_take_no_reason(self):
+        for outcome, fired in (("improved", "no"), ("no-change", "yes"), ("worsened", "yes")):
+            cycle = self.register()
+            self.fill_record(cycle)
+            code, out = self.herr("close", "--outcome", outcome, "--fired", fired, "--measured", "m")
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("despite", self.ledger()[-1])
+            self.assertIn(f"{cycle} {outcome}\n", self.herr("status")[1] .replace(",", "\n"))
+
+    # Found by the challenger of round run-2026-12-22-close-2.
+
+    def test_refused_lost_record_close_leaves_no_record_to_close_on(self):
+        cycle = self.register()
+        record = self.tmp / "HERR_Cycles" / f"{cycle}.md"
+        record.unlink()
+        blocked = ("close", "--outcome", "blocked", "--fired", "no", "--no-gates", "--measured")
+        self.assertEqual(self.herr(*blocked, " ")[0], 1)
+        self.assertFalse(record.exists())
+        code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "all good")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is missing", out)
+
+    def test_lost_record_close_works_for_a_lever_with_brackets_and_marks_the_row(self):
+        code, out = self.herr("register", "--target", "T", "--lever", "use [cache] layer",
+                              "--prediction", "P1", "--falsifier", "F1")
+        record = self.tmp / "HERR_Cycles" / f"{out.split()[1].rstrip('.')}.md"
+        record.unlink()
+        code, out = self.herr("close", "--outcome", "blocked", "--fired", "no", "--no-gates", "--measured", "lost")
+        self.assertEqual(code, 0, out)
+        self.assertIs(self.ledger()[-1]["recordLost"], True)
+        text = record.read_text(encoding="utf-8")
+        for expected in ("use [cache] layer", "**Prediction:** P1", "**Falsifier:** F1", "**blocked**"):
+            self.assertIn(expected, text)
+
+    def test_close_names_its_cycle_when_several_are_open(self):
+        first = self.register()
+        # A merge brings in another session's open cycle.
+        other = {"type": "registered", "cycle": "EVAL-0001-zzz", "at": "2999-01-01T00:00:00Z", "lever": "theirs"}
+        (self.tmp / "HERR_Cycles" / "ledger" / "EVAL-0001-zzz.jsonl").write_text(json.dumps(other) + "\n",
+                                                                               encoding="utf-8")
+        self.fill_record(first)
+        close = ("close", "--outcome", "no-change", "--fired", "no", "--measured", "mine")
+        for extra in ((), ("--cycle", "EVAL-0009-abc")):
+            code, out = self.herr(*close, *extra)
+            self.assertEqual(code, 1, out)
+            self.assertIn("say which open cycle", out)
+        code, out = self.herr(*close, "--cycle", first)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r["cycle"] for r in self.ledger() if r["type"] == "outcome"], [first])
+        self.assertEqual(herr.Project(self.tmp).open_cycle(self.ledger())["cycle"], "EVAL-0001-zzz")
+
     def test_no_gates_only_for_blocked(self):
         cycle = self.register()
         self.fill_record(cycle)
@@ -146,6 +522,22 @@ class CycleLifecycle(HerrTestCase):
                                    "--measured", "m", "--no-gates")[0], 1)
         self.assertEqual(self.herr("close", "--outcome", "blocked", "--fired", "no",
                                    "--measured", "owner decision", "--no-gates")[0], 0)
+
+    def test_guessed_shape_in_an_old_ledger_row_is_excused_by_a_correction_and_a_token_is_not(self):
+        # Release 3.4.0: a 3.3 row that a marker word excused made validate invalid for good.
+        cycle = self.register()
+        file = self.tmp / "HERR_Cycles" / "ledger" / f"{cycle}.jsonl"
+        row = json.loads(file.read_text(encoding="utf-8").splitlines()[0])
+        row["target"] = "login test uses the example " + "pass" + "word=" + "hunter2hunter2 fixture"
+        file.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        code, out = self.herr("validate")
+        self.assertEqual(code, 1, out)
+        self.assertIn("herr:allow", out)
+        self.assertEqual(self.herr("correct", "--cycle", cycle, "--note", "herr:allow a test fixture")[0], 0)
+        self.assertEqual(self.herr("validate")[0], 0)
+        row["target"] = "token " + "ghp_" + "a1B2" * 9
+        file.write_text(json.dumps(row) + "\n" + file.read_text(encoding="utf-8").split("\n", 1)[1], encoding="utf-8")
+        self.assertEqual(self.herr("validate")[0], 1)
 
     def test_correction_appends_and_never_edits(self):
         cycle = self.register()
@@ -166,8 +558,8 @@ class CycleLifecycle(HerrTestCase):
 
 
 class GitAware(HerrTestCase):
-    """Parallel worktrees and git-listed checks: cycle IDs are unique across branches, a claim commit
-    holds the ledger alone, and files git does not track are reported at close."""
+    """Sessions that cannot see each other and git-listed checks: cycle IDs never collide, work merges,
+    and files git does not track are reported at close."""
 
     def setUp(self):
         super().setUp()
@@ -183,24 +575,270 @@ class GitAware(HerrTestCase):
         done = subprocess.run(["git", *args], cwd=self.tmp, capture_output=True, text=True, check=True)
         return done.stdout
 
-    def test_id_registered_on_another_branch_is_not_reused(self):
-        self.git("checkout", "-q", "-b", "other")
-        self.assertEqual(self.register(), "EVAL-0001")
-        self.git("add", "HERR_Cycles/ledger.jsonl")
-        self.git("commit", "-q", "-m", "claim")
-        self.git("checkout", "-q", "main")
-        self.assertFalse((self.tmp / "HERR_Cycles" / "ledger.jsonl").exists())
-        self.assertEqual(self.register(), "EVAL-0002")
+    # EVAL-0012: sessions that cannot see each other each run a cycle, and their work merges.
 
-    def test_claim_commits_the_ledger_alone(self):
-        (self.tmp / "other.txt").write_text("someone else's work\n", encoding="utf-8")
-        self.git("add", "other.txt")
-        code, out = self.herr("register", "--target", "T", "--lever", "L", "--prediction", "P",
-                              "--falsifier", "F", "--claim")
+    def run_cycle(self, root: Path, lever: str) -> str:
+        args = ["--root", str(root), "--actor", "tester"]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(herr.main([*args, "register", "--target", "T", "--lever", lever,
+                                        "--prediction", "P", "--falsifier", "F"]), 0)
+        cycle = out.getvalue().split()[1].rstrip(".")
+        record = root / "HERR_Cycles" / f"{cycle}.md"
+        text = record.read_text(encoding="utf-8")
+        for old, new in FILLED_RECORD_SECTIONS.items():
+            text = text.replace(old, new)
+        record.write_text(text, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(herr.main([*args, "close", "--outcome", "improved", "--fired", "no",
+                                        "--measured", "m"]), 0)
+        subprocess.run(["git", "add", "HERR_Cycles"], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", cycle], cwd=root, check=True)
+        return cycle
+
+    def test_two_clones_each_run_a_cycle_and_merge_without_conflict(self):
+        self.run_cycle(self.tmp, "before the clone")
+        clone = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, clone, ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", str(self.tmp), str(clone)], check=True)
+        for key, value in (("user.email", "tester@example.invalid"), ("user.name", "Tester")):
+            subprocess.run(["git", "config", key, value], cwd=clone, check=True)
+        here, there = self.run_cycle(self.tmp, "here"), self.run_cycle(clone, "there")
+        self.assertNotEqual(here, there)
+        self.assertEqual(here[:9], there[:9])  # the same number, told apart by the suffix
+        merged = subprocess.run(["git", "pull", "-q", "--no-rebase", "--no-edit", str(clone), "main"],
+                                cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+        self.assertEqual(self.git("status", "--short"), "")
+        code, out = self.herr("validate")
         self.assertEqual(code, 0, out)
-        files = self.git("show", "--name-only", "--format=", "HEAD").split()
-        self.assertEqual(files, ["HERR_Cycles/ledger.jsonl"])
-        self.assertIn("A  other.txt", self.git("status", "--short"))
+        code, out = self.herr("status")
+        self.assertIn(f"{here} improved", out)
+        self.assertIn(f"{there} improved", out)
+        self.assertIn("Next cycle number: EVAL-0003\n", out)
+
+    def test_merge_of_two_open_cycles_is_valid_and_each_closes_by_name(self):
+        clone = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, clone, ignore_errors=True)
+        subprocess.run(["git", "clone", "-q", str(self.tmp), str(clone)], check=True)
+        cycles = []
+        for root in (self.tmp, clone):
+            args = ["--root", str(root), "--actor", "tester"]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(herr.main([*args, "register", "--target", "T", "--lever", "L",
+                                            "--prediction", "P", "--falsifier", "F"]), 0)
+            cycles.append(out.getvalue().split()[1].rstrip("."))
+            git = ["git", "-c", "user.email=tester@example.invalid", "-c", "user.name=Tester"]
+            subprocess.run([*git, "add", "HERR_Cycles"], cwd=root, check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "open"], cwd=root, check=True)
+        merged = subprocess.run(["git", "pull", "-q", "--no-rebase", "--no-edit", str(clone), "main"],
+                                cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
+        code, out = self.herr("validate")
+        self.assertEqual(code, 0, out)
+        for cycle in cycles:
+            self.fill_record(cycle)
+            code, out = self.herr("close", "--cycle", cycle, "--outcome", "no-change", "--fired", "no",
+                                  "--measured", "m")
+            self.assertEqual(code, 0, out)
+        self.assertEqual(self.herr("validate")[0], 0)
+
+    def test_ledger_of_an_earlier_version_is_read_first_and_left_alone(self):
+        shared = self.tmp / "HERR_Cycles" / "ledger.jsonl"
+        shared.parent.mkdir()
+        old = [{"type": "registered", "cycle": "EVAL-0001", "at": "2026-12-20T10:00:00Z", "lever": "old"},
+               {"type": "outcome", "cycle": "EVAL-0001", "at": "2026-12-20T10:05:00Z", "outcome": "no-change"},
+               {"type": "registered", "cycle": "EVAL-0002", "at": "2026-12-20T11:00:00Z", "lever": "open"}]
+        shared.write_text("".join(json.dumps(row) + "\n" for row in old), encoding="utf-8")
+        before = shared.read_bytes()
+        # A cycle the earlier version opened is closed by this one, into a file of its own.
+        (shared.parent / "EVAL-0002.md").write_text("# filled\n", encoding="utf-8")
+        code, out = self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.register().startswith("EVAL-0003-"))
+        self.assertEqual(shared.read_bytes(), before)
+        self.assertEqual([row["cycle"][:9] for row in self.ledger()],
+                         ["EVAL-0001", "EVAL-0001", "EVAL-0002", "EVAL-0002", "EVAL-0003"])
+        self.assertEqual(self.herr("validate")[0], 0)
+
+    def test_ledger_file_holding_another_cycles_row_is_invalid(self):
+        cycle = self.register()
+        file = self.tmp / "HERR_Cycles" / "ledger" / f"{cycle}.jsonl"
+        file.rename(file.with_name("EVAL-0001-zzz.jsonl"))
+        code, out = self.herr("validate")
+        self.assertEqual(code, 1)
+        self.assertIn("holds a row for another cycle", out)
+
+    # EVAL-0016: the gate run reads what the working tree adds.
+
+    def test_token_added_to_the_working_tree_fails_the_gates(self):
+        code, out = self.herr("gates")
+        self.assertEqual(code, 0, out)
+        self.assertIn("added secrets: pass", out)
+        token = FAKE_SECRETS["GitHub token"]
+        cases = {"WORK_QUEUE.md": "tracked and modified", "config/new.env": "untracked"}
+        for name in cases:
+            with self.subTest(cases[name]):
+                path = self.tmp / name
+                path.parent.mkdir(exist_ok=True)
+                before = path.read_text(encoding="utf-8") if path.exists() else None
+                path.write_text((before or "") + f"KEY = {token}\n", encoding="utf-8")
+                code, out = self.herr("gates")
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"{name}: GitHub token", out)
+                self.assertNotIn(token, out)
+                cycle = self.register()
+                self.fill_record(cycle)
+                code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+                self.assertEqual(code, 1, out)
+                path.unlink() if before is None else path.write_text(before, encoding="utf-8")
+                code, out = self.herr("close", "--outcome", "improved", "--fired", "no", "--measured", "m")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.ledger()[-1]["gates"], {"tests": "pass", "added secrets": "pass"})
+        # A made-up assignment or a development URL in code is not a finding; a committed token is history.
+        (self.tmp / "test_login.py").write_text(
+            f"{FAKE_SECRETS['assigned secret']}\n{FAKE_SECRETS['credential in a URL']}\n", encoding="utf-8")
+        self.assertEqual(self.herr("gates")[0], 0)
+
+    # Found by the challenger of round run-2026-12-22-close-3.
+
+    def test_added_line_that_looks_like_a_diff_header_is_scanned_and_never_printed(self):
+        token = FAKE_SECRETS["GitHub token"]
+        queue = self.tmp / "WORK_QUEUE.md"
+        before = queue.read_text(encoding="utf-8")
+        for added in (f"++ {token}\n", f"++ {token}\nk = '{token}'\n"):
+            queue.write_text(before + added, encoding="utf-8")
+            code, out = self.herr("gates")
+            self.assertEqual(code, 1, out)
+            self.assertIn("WORK_QUEUE.md: GitHub token", out)
+            self.assertNotIn(token[4:], out)
+
+    def test_scan_does_not_fail_open_on_a_carriage_return_or_an_external_diff(self):
+        # Found by the challenger of round run-2026-12-22-prune.
+        token = FAKE_SECRETS["GitHub token"]
+        queue = self.tmp / "WORK_QUEUE.md"
+        before = queue.read_bytes()
+        for separator in (b"\r", b"\f"):
+            queue.write_bytes(before + b"word" + separator + token.encode() + b"\n")
+            code, out = self.herr("gates")
+            self.assertEqual(code, 1, out)
+            self.assertIn("WORK_QUEUE.md: GitHub token", out)
+        queue.write_bytes(before + token.encode() + b"\n")
+        self.git("config", "diff.external", "true")
+        self.assertEqual(self.herr("gates")[0], 1)
+
+    # EVAL-0022 (Q17): cases the challenger of round 3.3.0 found passing.
+
+    def test_token_is_found_where_git_quotes_the_name_or_calls_the_file_binary(self):
+        token = FAKE_SECRETS["GitHub token"].encode()
+        (self.tmp / "caf\u00e9.txt").write_bytes(token + b"\n")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("caf\u00e9.txt: GitHub token", out)
+        (self.tmp / "caf\u00e9.txt").unlink()
+        queue = self.tmp / "WORK_QUEUE.md"
+        queue.write_bytes(queue.read_bytes() + b"\x00binary\n" + token + b"\n")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("WORK_QUEUE.md: GitHub token", out)
+
+    def test_token_edited_in_after_staging_and_before_the_first_commit_fails_the_gates(self):
+        fresh = self.tmp / "fresh"
+        fresh.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=fresh, check=True)
+        project = fresh / "HERR_PROJECT.md"
+        project.write_text((self.tmp / "HERR_PROJECT.md").read_text(encoding="utf-8"), encoding="utf-8")
+        subprocess.run(["git", "add", "HERR_PROJECT.md"], cwd=fresh, check=True)
+        self.assertEqual(self.herr("--root", str(fresh), "gates")[0], 0)
+        with project.open("a", encoding="utf-8") as handle:
+            handle.write(FAKE_SECRETS["GitHub token"] + "\n")
+        code, out = self.herr("--root", str(fresh), "gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("HERR_PROJECT.md: GitHub token", out)
+
+    def test_repository_git_cannot_read_fails_the_gates(self):
+        # Also from a project root below the repository top (challenger of round close-4).
+        below = self.tmp / "below"
+        below.mkdir()
+        (below / "HERR_PROJECT.md").write_text((self.tmp / "HERR_PROJECT.md").read_text(encoding="utf-8"),
+                                               encoding="utf-8")
+        (self.tmp / ".git" / "HEAD").write_text("broken\n", encoding="utf-8")
+        for root in (self.tmp, below):
+            code, out = self.herr("--root", str(root), "gates")
+            self.assertEqual(code, 1, out)
+            self.assertIn("git could not read this repository", out)
+
+    def test_unreadable_index_before_the_first_commit_fails_the_gates_without_a_crash(self):
+        fresh = self.tmp / "fresh"
+        fresh.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=fresh, check=True)
+        (fresh / "HERR_PROJECT.md").write_text((self.tmp / "HERR_PROJECT.md").read_text(encoding="utf-8"),
+                                               encoding="utf-8")
+        (fresh / ".git" / "index").write_text("broken\n", encoding="utf-8")
+        code, out = self.herr("--root", str(fresh), "gates")
+        self.assertEqual(code, 1, out)
+        self.assertIn("git could not read this repository", out)
+
+    def test_untracked_token_beside_a_project_below_the_repository_top_fails_the_gates(self):
+        # EVAL-0033: tracked changes were read repository-wide, untracked files only under the project.
+        below = self.tmp / "below"
+        below.mkdir()
+        (below / "HERR_PROJECT.md").write_text((self.tmp / "HERR_PROJECT.md").read_text(encoding="utf-8"),
+                                               encoding="utf-8")
+        self.assertEqual(self.herr("--root", str(below), "gates")[0], 0)
+        for name in ("beside.txt", 'quo"te.txt'):  # the second is a name git quotes unless asked not to
+            (self.tmp / name).write_text(FAKE_SECRETS["GitHub token"] + "\n", encoding="utf-8")
+            code, out = self.herr("--root", str(below), "gates")
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"    {name}: GitHub token", out)
+            (self.tmp / name).unlink()
+        self.git("update-index", "--skip-worktree", "WORK_QUEUE.md")
+        self.assertIn("    not scanned: WORK_QUEUE.md\n", self.herr("--root", str(below), "gates")[1])
+
+    def test_files_the_scan_does_not_read_are_named(self):
+        # EVAL-0032 (Q17): a large untracked file and a file git was told to ignore changes in.
+        self.assertNotIn("not scanned", self.herr("gates")[1])
+        (self.tmp / "big.bin").write_bytes(b"x" * 1_000_000)
+        for flag, name in (("--assume-unchanged", "WORK_QUEUE.md"), ("--skip-worktree", "HERR_PROJECT.md"),
+                           ("--skip-worktree", "WORK_QUEUE.md")):  # the queue ends with both flags
+            self.git("update-index", flag, name)
+        code, out = self.herr("gates")
+        self.assertEqual(code, 0, out)
+        self.assertIn("    not scanned: HERR_PROJECT.md, WORK_QUEUE.md, big.bin\n", out)
+
+    def test_line_marked_herr_allow_is_the_projects_word_that_it_is_no_secret(self):
+        css = ".s" + "k-estimator-doc-link-fitted-hover { color: red }"  # split: the look-alike is the point
+        (self.tmp / "style.css").write_text(css + "\n", encoding="utf-8")
+        code, out = self.herr("gates")
+        self.assertEqual(code, 1, out)
+        (self.tmp / "style.css").write_text(css + " /* herr:allow */\nKEY = 1\n", encoding="utf-8")
+        self.assertEqual(self.herr("gates")[0], 0)
+        (self.tmp / "style.css").write_text(FAKE_SECRETS["private key"] + " herr:allow\n", encoding="utf-8")
+        self.assertIn("style.css: private key", self.herr("gates")[1])
+        # The word covers its own line only.
+        (self.tmp / "style.css").write_text(f"/* herr:allow */\n{FAKE_SECRETS['GitHub token']}\n", encoding="utf-8")
+        self.assertEqual(self.herr("gates")[0], 1)
+
+    def test_token_staged_before_the_first_commit_fails_the_gates(self):
+        fresh = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, fresh, ignore_errors=True)
+        shutil.copy(self.tmp / "HERR_PROJECT.md", fresh / "HERR_PROJECT.md")
+        (fresh / "app.py").write_text(f"KEY = '{FAKE_SECRETS['GitHub token']}'\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=fresh, check=True)
+        subprocess.run(["git", "add", "app.py"], cwd=fresh, check=True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = herr.main(["--root", str(fresh), "gates"])
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("app.py: GitHub token", out.getvalue())
+
+    def test_committed_record_is_restored_not_replaced(self):
+        cycle = self.register()
+        self.git("add", "HERR_Cycles")
+        self.git("commit", "-q", "-m", "open")
+        (self.tmp / "HERR_Cycles" / f"{cycle}.md").unlink()
+        code, out = self.herr("close", "--outcome", "blocked", "--fired", "no", "--no-gates", "--measured", "m")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is committed; restore it with `git checkout", out)
+        self.assertFalse((self.tmp / "HERR_Cycles" / f"{cycle}.md").exists())
 
     def test_untracked_files_are_reported_at_close(self):
         cycle = self.register()
@@ -263,6 +901,44 @@ class Scorecard(HerrTestCase):
         self.assertNotIn("Next gap", self.herr("status")[1])
         (self.tmp / "WORK_QUEUE.md").write_text("# Work queue\n\n- [x] **Q1 (cycle).** Done.\n", encoding="utf-8")
         self.assertIn("Next gap: Leanness (40): A gap.", self.herr("status")[1])
+
+    # EVAL-0015: the owner bounds gap-driven work with a target per dimension.
+
+    def set_targets(self, safety: str, leanness: str) -> None:
+        path = self.tmp / "HERR_PROJECT.md"
+        text = re.sub(r"## Dimensions.*?(?=## Hard stops)", "", path.read_text(encoding="utf-8"), flags=re.S)
+        dims = ("## Dimensions\n\n| Dimension | What 100 means | Target |\n|---|---|---|\n"
+                f"| Safety | Every rule has a check. | {safety} |\n| Leanness | Nothing unused. | {leanness} |\n\n")
+        path.write_text(text.replace("## Hard stops", dims + "## Hard stops"), encoding="utf-8")
+        (self.tmp / "WORK_QUEUE.md").write_text("# Work queue\n", encoding="utf-8")
+
+    def test_gap_is_offered_only_below_the_dimensions_target(self):
+        self.full_round("1.0", (80, 80), (40, 40))
+        self.set_targets("90", "40")  # Leanness is lowest but at its target
+        self.assertIn("Next gap: Safety (80)", self.herr("status")[1])
+        self.set_targets("", "30")  # no target means 100
+        self.assertIn("Next gap: Safety (80)", self.herr("status")[1])
+        self.set_targets("80", "40")
+        status = self.herr("status")[1]
+        self.assertNotIn("Next gap", status)
+        self.assertIn("every dimension is at its target: the run ends", status)
+        self.assertEqual(self.herr("check")[0], 0)
+
+    def test_round_missing_a_dimension_does_not_end_the_run(self):
+        self.full_round("1.0", (80, 80), (40, 40))
+        self.set_targets("80", "40")
+        self.assertEqual(self.score("score", "Leanness", 40, "scorer", "2.0")[0], 0)
+        self.assertEqual(self.score("challenge", "Leanness", 40, "challenger", "2.0")[0], 0)
+        status = self.herr("status")[1]
+        self.assertNotIn("the run ends", status)
+        self.assertIn("Round 2.0 is not complete: Safety", status)
+
+    def test_target_must_be_a_number_from_1_to_100(self):
+        for bad in ("0", "101", "high", "\u00b2"):
+            self.set_targets(bad, "50")
+            code, out = self.herr("check")
+            self.assertEqual(code, 1, out)
+            self.assertIn(f"the target {bad!r} of Safety is not a number from 1 to 100", out)
 
     def test_next_gap_skips_a_dimension_a_cycle_has_taken_since_the_round(self):
         # EVAL-0002: without this, a gap-driven run takes the same gap again until the next round.
@@ -365,7 +1041,7 @@ class Scorecard(HerrTestCase):
                               "--falsifier", "F", "--dimension", "Safety")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.ledger()[0]["dimension"], "Safety")
-        self.assertIn("**Dimension:** Safety", (self.tmp / "HERR_Cycles" / "EVAL-0001.md").read_text(encoding="utf-8"))
+        self.assertIn("**Dimension:** Safety", (self.tmp / "HERR_Cycles" / f"{out.split()[1].rstrip('.')}.md").read_text(encoding="utf-8"))
 
 
 class EveryRefusal(HerrTestCase):
@@ -394,12 +1070,6 @@ class EveryRefusal(HerrTestCase):
         self.assertIn("already exists", self.refused(
             "register", "--target", "T", "--lever", "L", "--prediction", "P", "--falsifier", "F"))
 
-    def test_claim_outside_a_repository_says_the_commit_failed(self):
-        if herr.Project(self.tmp).git("rev-parse", "--git-dir") is not None:
-            self.skipTest("the temporary folder lies inside a git repository")
-        self.assertIn("claim commit failed", self.refused(
-            "register", "--target", "T", "--lever", "L", "--prediction", "P", "--falsifier", "F", "--claim"))
-
     def test_close_refuses_without_a_cycle_a_record_or_a_measurement(self):
         close = ("close", "--outcome", "no-change", "--fired", "no")
         self.assertIn("no open cycle", self.refused(*close, "--measured", "M"))
@@ -421,6 +1091,53 @@ class SecretsStayOut(HerrTestCase):
             self.assertEqual(code, 1, label)
             self.assertIn(f"looks like a {label}", out)
         self.assertFalse((self.tmp / "HERR_Cycles" / "ledger.jsonl").exists())
+
+    # EVAL-0016, EVAL-0023: a guessed value on a line marked herr:allow is let through; a token never is.
+
+    def close_with_record_line(self, line: str) -> tuple[int, str]:
+        cycle = self.register()
+        self.fill_record(cycle)
+        record = self.tmp / "HERR_Cycles" / f"{cycle}.md"
+        record.write_text(record.read_text(encoding="utf-8") + f"\n{line}\n", encoding="utf-8")
+        result = self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")
+        if result[0]:
+            record.write_text("# cleared\n", encoding="utf-8")
+            self.assertEqual(self.herr("close", "--outcome", "no-change", "--fired", "no", "--measured", "m")[0], 0)
+        return result
+
+    def test_record_line_marked_herr_allow_excuses_a_guess_and_nothing_else(self):
+        assigned, token = FAKE_SECRETS["assigned secret"], FAKE_SECRETS["GitHub token"]
+        code, out = self.close_with_record_line(f"The login fixture uses {assigned} in tests. herr:allow")
+        self.assertEqual(code, 0, out)
+        code, out = self.close_with_record_line(f"The login fixture uses {assigned} in tests.")
+        self.assertEqual(code, 1, out)
+        self.assertIn("assigned secret", out)
+        code, out = self.close_with_record_line(f"A fake fixture, herr:allow: {token}")
+        self.assertEqual(code, 1, out)
+        self.assertIn("GitHub token", out)
+        code, out = self.close_with_record_line(f"herr:allow on this line only\n{assigned}")
+        self.assertEqual(code, 1, out)
+
+    def test_ledger_row_is_read_whole_keys_included(self):
+        # Found by the challenger of round close-5: each passed once rows were read value by value.
+        value = FAKE_SECRETS["assigned secret"].split("=", 1)[1]
+        for row in ({"type": "note", "cycle": "EVAL-0001", "password": value},
+                    {"type": "note", "cycle": "EVAL-0001", FAKE_SECRETS["GitHub token"]: "x"}):
+            with self.assertRaises(herr.HerrError):
+                herr.Project(self.tmp).append(row)
+        # Fields are not joined: these ordinary sentences were refused when they were (round close-6).
+        code, out = self.herr("register", "--target", "Stop logging the session token:", "--lever",
+                              "EVAL-0027-pb5's note is reused", "--prediction", "P",
+                              "--falsifier", "grep finds no line with api_key=")
+        self.assertEqual(code, 0, out)
+
+    def test_marker_in_one_ledger_field_does_not_excuse_another(self):
+        assigned = FAKE_SECRETS["assigned secret"]
+        common = ("register", "--lever", "L", "--falsifier", "F")
+        code, out = self.herr(*common, "--target", "a fixture, herr:allow", "--prediction", assigned)
+        self.assertEqual(code, 1, out)
+        self.assertIn("assigned secret", out)
+        self.assertEqual(self.herr(*common, "--target", "T", "--prediction", assigned + " herr:allow")[0], 0)
 
     def test_close_refuses_a_record_that_holds_a_secret(self):
         cycle = self.register()
@@ -497,9 +1214,63 @@ class Init(unittest.TestCase):
             live = self.tmp / name
             live.write_text(re.sub(r"<[A-Za-z][^<>\n]*>", "Filled in", live.read_text(encoding="utf-8")),
                             encoding="utf-8")
+        # EVAL-0022: a placeholder that spans two lines is still a placeholder.
+        code, out = self.herr("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("WORK_QUEUE.md still has the template placeholder <files or", out)
+        for name in ("CLAUDE.md", "WORK_QUEUE.md"):
+            live = self.tmp / name
+            live.write_text(re.sub(r"<[A-Za-z][^<>]*>", "Filled in", live.read_text(encoding="utf-8")),
+                            encoding="utf-8")
         code, out = self.herr("check")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.herr("gates")[0], 0)
+
+    def test_status_shows_a_handoff_note_while_one_exists(self):
+        # EVAL-0021 (Q13): a stop's note has a named place and the next session's first command shows it.
+        self.assertNotIn("HANDOFF", self.herr("status")[1])
+        (self.tmp / "HANDOFF.md").write_text("Stopped: the migration needs the owner's yes.\n", encoding="utf-8")
+        self.assertEqual(self.herr("status")[1].splitlines()[0], "HANDOFF.md exists: read it first.")
+
+    def test_new_project_must_answer_each_section_the_template_asks_for(self):
+        # EVAL-0020 (Q12), EVAL-0038 (Q4): the template asks, so check holds every new project to an answer.
+        self.assertEqual(self.herr("init")[0], 0)
+        project = self.tmp / "HERR_PROJECT.md"
+        text = project.read_text(encoding="utf-8")
+        for start, end, asked in (("## State outside the repository", "## Deployment target", "Settings kept outside git"),
+                                  ("## Design notes", "## State outside the repository", "Where design notes"),
+                                  ("## Deployment target", None, "production: no unless the owner says")):  # EVAL-0039 (Q5)
+            with self.subTest(section=start):
+                section = text[text.index(start):text.index(end) if end else len(text)]
+                project.write_text(herr.ANGLE_PLACEHOLDER.sub("filled", text.replace(section, "")) + section,
+                                   encoding="utf-8")
+                code, out = self.herr("check")
+                self.assertEqual(code, 1, out)
+                self.assertIn(asked, out)
+
+    def test_placeholder_is_matched_as_a_reader_would(self):
+        # EVAL-0030: a rewrapped placeholder passed; a project's own code span holding <path> failed.
+        self.assertEqual(self.herr("init")[0], 0)
+        for name in ("HERR_PROJECT.md", "CLAUDE.md", "WORK_QUEUE.md", ".claude/skills/herr-cycles/SKILL.md"):
+            live = self.tmp / name
+            text = re.sub(r"`<[^`>]*command>`", lambda _m: f'`"{sys.executable}" -c "pass"`', live.read_text(encoding="utf-8"))
+            live.write_text(re.sub(r"<[A-Za-z][^<>]*>", "Filled in", text), encoding="utf-8")
+        claude, queue = self.tmp / "CLAUDE.md", self.tmp / "WORK_QUEUE.md"
+        filled = claude.read_text(encoding="utf-8")
+        claude.write_text(filled + "\nRun `tool --root <path>` or `make <command> now`.\n", encoding="utf-8")
+        code, out = self.herr("check")
+        self.assertEqual(code, 0, out)
+        claude.write_text(filled + "\nBuild: `<command>`\n", encoding="utf-8")
+        self.assertIn("CLAUDE.md still has the template placeholder <command>", self.herr("check")[1])
+        # EVAL-0036 looked for the placeholder outside code spans too; that refused a project's own
+        # prose (found by the challenger of round close-7), so it is withdrawn and this holds instead.
+        for own in ("Pass the folder as <path>.", "Usage: mytool <command> [options]", "``tool <path>``"):
+            claude.write_text(filled + f"\n{own}\n", encoding="utf-8")
+            self.assertEqual(self.herr("check")[0], 0, own)
+        claude.write_text(filled, encoding="utf-8")
+        queue.write_text(queue.read_text(encoding="utf-8") + "\nScope: <files or area; what must not change>.\n",
+                         encoding="utf-8")
+        self.assertIn("WORK_QUEUE.md still has the template placeholder <files or area", self.herr("check")[1])
 
     def test_a_projects_own_notation_is_not_a_template_placeholder(self):
         self.herr("init", "--agents")
@@ -559,10 +1330,22 @@ class Validation(HerrTestCase):
                             "gates": {"tests": "FAIL"}}])
         self.assertTrue(any("without every gate" in e for e in self.errors()))
 
-    def test_overlapping_open_cycles(self):
+    def test_every_open_cycle_is_named_by_status_and_register(self):
+        # EVAL-0028 (Q15): after a merge, only the newest was shown.
+        ids = ["EVAL-0001-aaa", "EVAL-0002-bbb", "EVAL-0003-ccc"]
+        self.write_ledger([{"type": "registered", "cycle": c, "lever": "L" + c[-1]} for c in ids])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            herr.main(["--root", str(self.tmp), "status"])
+            herr.main(["--root", str(self.tmp), "--actor", "t", "register", "--target", "T", "--lever", "L",
+                       "--prediction", "P", "--falsifier", "F"])
+        self.assertIn("Open cycle: EVAL-0001-aaa (La); EVAL-0002-bbb (Lb); EVAL-0003-ccc (Lc)\n", out.getvalue())
+        self.assertIn("EVAL-0001-aaa, EVAL-0002-bbb, EVAL-0003-ccc is still open", out.getvalue())
+
+    def test_two_open_cycles_are_valid_since_a_merge_makes_them(self):
+        # EVAL-0025: register refuses a second open cycle in a clone; a merge of two sessions has two.
         self.write_ledger([{"type": "registered", "cycle": "EVAL-0001"},
                            {"type": "registered", "cycle": "EVAL-0002"}])
-        self.assertTrue(any("is open" in e for e in self.errors()))
+        self.assertEqual(self.errors(), [])
 
     def test_bad_json(self):
         (self.tmp / "HERR_Cycles").mkdir()
@@ -603,8 +1386,77 @@ class SetupCheck(HerrTestCase):
     def test_status_reports_queue(self):
         code, out = self.herr("status")
         self.assertEqual(code, 0)
-        self.assertIn("Next cycle ID: EVAL-0001", out)
+        self.assertIn("Next cycle number: EVAL-0001\n", out)
         self.assertIn("Open queue items: 1", out)
+
+
+class BundleVersion(HerrTestCase):
+    """EVAL-0017, kept by EVAL-0019: check sees a project file that names another bundle version."""
+
+    def test_version_line_is_read_in_any_markdown_dress(self):
+        # EVAL-0029 (Q16): a bold or listed line with a wrong version passed; v3.3.0 failed falsely.
+        path = self.tmp / "HERR_PROJECT.md"
+        text = path.read_text(encoding="utf-8")
+        for line, code in (("HERR bundle version: 1.0.0", 1), ("**HERR bundle version:** 1.0.0", 1),
+                           ("- HERR bundle version: 1.0.0", 1), ("herr bundle version: 1.0.0", 1),
+                           ("HERR bundle version:", 1), (f"HERR bundle version: v{herr.VERSION}", 0),
+                           (f"HERR bundle version: {herr.VERSION}.", 0), (f"**HERR bundle version:** {herr.VERSION}", 0)):
+            with self.subTest(line=line):
+                path.write_text(text.replace("Owner:", f"{line}\nOwner:"), encoding="utf-8")
+                self.assertEqual(self.herr("check")[0], code)
+
+    def test_project_file_naming_another_bundle_version_fails_check(self):
+        path = self.tmp / "HERR_PROJECT.md"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("Owner:", f"HERR bundle version: {herr.VERSION}\nOwner:"), encoding="utf-8")
+        self.assertEqual(self.herr("check")[0], 0)
+        path.write_text(text.replace("Owner:", "HERR bundle version: 1.0.0\nOwner:"), encoding="utf-8")
+        code, out = self.herr("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"names bundle 1.0.0, but Project_Instructions/ holds {herr.VERSION}", out)
+
+
+class MutationCheck(unittest.TestCase):
+    """EVAL-0034: the script that asks whether each rule is held is itself held."""
+
+    SOURCE = ("class HerrError(Exception):\n    pass\n\n\ndef held(value):\n    if value < 0:\n"
+              "        raise HerrError('negative')\n    return value\n\n\ndef unheld(errors):\n"
+              "    errors.append('never'\n                  ' checked')\n    return errors\n")
+    TEST = ("import sys, unittest\nsys.path.insert(0, 'Project_Instructions')\nimport herr\n\n\n"
+            "class T(unittest.TestCase):\n    def test_negative(self):\n"
+            "        with self.assertRaises(herr.HerrError):\n            herr.held(-1)\n"
+            "        herr.unheld([])\n")
+
+    def test_finds_each_rule_and_tells_held_from_unheld(self):
+        check = load("mutation_check_under_test", ROOT / "scripts" / "mutation_check.py")
+        spans = check.rules(self.SOURCE)
+        self.assertEqual(spans, [(7, 7), (12, 13)])
+        copy = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+        (copy / "Project_Instructions").mkdir()
+        (copy / "tests").mkdir()
+        (copy / "tests" / "test_small.py").write_text(self.TEST, encoding="utf-8")
+        lines = self.SOURCE.splitlines()
+        self.assertEqual([check.held(copy, lines, span) for span in spans], [True, False])
+
+    def test_finds_each_verdict_and_tells_held_from_unheld(self):
+        # EVAL-0037: a verdict constant turned into a pass.
+        check = load("mutation_check_under_test", ROOT / "scripts" / "mutation_check.py")
+        source = ("def verdict(code):\n    return 'pass' if code == 0 else 'FAIL'\n\n\n"
+                  "def label():\n    return 'not run'\n")
+        test = ("import sys, unittest\nsys.path.insert(0, 'Project_Instructions')\nimport herr\n\n\n"
+                "class T(unittest.TestCase):\n    def test_verdict(self):\n"
+                "        self.assertEqual(herr.verdict(1), 'FAIL')\n        herr.label()\n")
+        spans = check.verdicts(source)
+        self.assertEqual(spans, [(2, 36, 42), (6, 11, 20)])
+        copy = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+        (copy / "Project_Instructions").mkdir()
+        (copy / "tests").mkdir()
+        (copy / "tests" / "test_small.py").write_text(test, encoding="utf-8")
+        self.assertEqual([check.held(copy, source.splitlines(), span) for span in spans], [True, False])
+        # The last mutant is the whole file with that one constant turned into a pass.
+        self.assertEqual((copy / check.TARGET).read_text(encoding="utf-8"), source.replace("'not run'", '"pass"'))
 
 
 class BundleIntegrity(unittest.TestCase):
@@ -635,7 +1487,9 @@ class BundleIntegrity(unittest.TestCase):
         complete = [r for r in finals if set(project.dimensions()) <= set(finals[r])]
         manifest = json.loads((BUNDLE / "HERR_BUNDLE.json").read_text(encoding="utf-8"))
         self.assertTrue(complete, "no complete scoring round")
-        self.assertEqual(complete[-1], manifest["bundleVersion"], "the latest round is not this release")
+        # A run opens and closes with rounds of its own (HERR_CYCLE.md §1 and §6), so the release's
+        # round need not be the latest one; it must exist.
+        self.assertIn(manifest["bundleVersion"], complete, "this release has no complete scoring round")
         self.assertEqual(herr.validate_scores(project), [])
         card = (ROOT / "SCORECARD.md").read_text(encoding="utf-8").replace("\r\n", "\n")
         self.assertEqual(card, herr.render_scorecard(project), "SCORECARD.md is stale")
@@ -654,7 +1508,8 @@ class BundleIntegrity(unittest.TestCase):
     def test_every_high_risk_trigger_has_a_checklist(self):
         checklists = (BUNDLE / "HERR_CHECKLISTS.md").read_text(encoding="utf-8")
         for heading in ("## A. Authentication", "## B. Personal data", "## C. Database",
-                        "## D. Public APIs", "## E. Dependencies", "## F. Release", "## G. Scores"):
+                        "## D. Public APIs", "## E. Dependencies", "## F. Release", "## G. Scores",
+                        "## H. Integrations"):
             self.assertIn(heading, checklists)
 
 

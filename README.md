@@ -37,6 +37,8 @@ what changed.
 
 - `python scripts/verify_project_instruction_bundle.py` checks the bundle: manifest, links,
   version, placeholders and size budgets.
+- `python scripts/mutation_check.py` removes each refusal in `herr.py` in turn and fails unless a
+  test then fails. It takes a few minutes; run it at each scoring round.
 - `python scripts/refusal_coverage.py` runs the bundle and `herr.py` tests, and fails when any refusal
   or validation in `herr.py` runs under no test.
 - `python scripts/publish_public_bundle.py --check` verifies the public copy before publishing.

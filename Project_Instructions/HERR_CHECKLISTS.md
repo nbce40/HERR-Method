@@ -1,6 +1,6 @@
 # HERR Checklists
 
-Version: 3.2.0 · Load on demand · Apply only the section a change triggers
+Version: 3.4.0 · Load on demand · Apply only the section a change triggers
 
 `HERR_CORE.md` §3 says when a change is high-risk. Each section below lists what to check for that
 kind of change. Combined changes apply each matching section. A section is a prompt for judgement,
@@ -72,6 +72,13 @@ not a form to fill in: record only what you found and what you checked, in the t
 - Each output can be explained down to the inputs that moved it.
 - There is a path to compare decisions with real outcomes. If none exists yet, record that gap
   rather than claiming the model improves.
+
+## H. Integrations, background jobs and prompts
+
+- The state lives outside git: export or record it as `HERR_PROJECT.md` says.
+- A call may arrive twice, late or never: check retries and duplicates.
+- Test against the provider's sandbox, never a live account.
+- A prompt change is a behaviour change: compare outputs on saved cases before and after.
 
 ## Other change types (use when helpful; not high-risk on their own)
 

@@ -1,4 +1,4 @@
-# HERR bundle 3.2.0
+# HERR bundle 3.4.0
 
 HERR (**Heuristic Evaluation → Remedy → Reflection**) is a lean operating discipline for AI-assisted
 software development. It keeps the agent evidence-driven, scoped and verified, and it costs almost
@@ -41,6 +41,6 @@ That is the whole setup. Light changes need nothing more. The first cycle create
 `HERR_Cycles/` and its ledger.
 
 `HERR_CORE.md` §1 says how work runs. The bundle keeps a size budget (core under 1,000 words, all
-under 6,000), enforced by the repository's tests: when something is added, something weaker goes.
+under 6,000, the changelog not counted), enforced by the repository's tests: when something is added, something weaker goes.
 
 Requires Python 3.10 or later, standard library only.
