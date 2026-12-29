@@ -1,6 +1,6 @@
 # HERR Cycle
 
-Version: 3.4.0 · Load for cycle work only
+Version: 3.4.1 · Load for cycle work only
 
 A cycle makes one registered, falsifiable change and records what was measured, whatever the result.
 Use it for "run N cycles" and for queued work whose value must be measured. "Eval cycles",

@@ -1,4 +1,4 @@
-# HERR bundle 3.4.0
+# HERR bundle 3.4.1
 
 HERR (**Heuristic Evaluation → Remedy → Reflection**) is a lean operating discipline for AI-assisted
 software development. It keeps the agent evidence-driven, scoped and verified, and it costs almost

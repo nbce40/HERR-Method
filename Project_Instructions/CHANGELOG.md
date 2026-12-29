@@ -3,13 +3,20 @@
 The bundle follows semantic versioning. The 2.x history is kept in the maintaining repository's
 archive.
 
-## Unreleased
+## 3.4.1 — 2026-12-29
+
+A patch release: replace `Project_Instructions/`, set the version line and copy
+`skills/herr-cycles/SKILL.md` over the installed one (only its version line differs). Nothing else
+changes for a 3.4.0 project.
 
 - **Local first** (owner's decision, 2026-12-29): a system is built and verified in a local
-  development environment and ported to a server when it goes into operation. Checklist F and the
-  project template's deployment section say so.
+  development environment and ported to a server when it goes into operation. Starting the local
+  environment is not a deploy. Checklist F and the project template's deployment section say so.
 - On Windows a gate that outlives its timeout is ended together with the processes it started;
-  before, only its shell was ended and the run waited for the rest.
+  before, only its shell was ended and the run waited for the rest. The test suite now passes on
+  Windows (run by hand there; CI runs Linux only), with one case left out because Windows does not
+  allow a double quote in a file name.
+- The published copy includes `scripts/mutation_check.py`, which its tests load.
 
 ## 3.4.0 — 2026-12-22
 

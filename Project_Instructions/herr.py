@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "3.4.0"
+VERSION = "3.4.1"
 OUTCOMES = ("improved", "no-change", "worsened", "unmeasurable", "blocked")
 TYPES = ("registered", "outcome", "correction")
 SCORE_TYPES = ("self", "challenge")
@@ -360,7 +360,11 @@ def run_gates(project: Project) -> dict[str, str]:
             if group:
                 os.killpg(process.pid, 9)
             elif os.name == "nt":  # kill() ends only the shell there; taskkill /T ends what it started
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+                try:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
+                                   check=False, timeout=30)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass  # kill() below still ends the shell
             process.kill()
             process.stdout.close()  # never read on: a child the gate detached may hold the pipe open
             process.wait()

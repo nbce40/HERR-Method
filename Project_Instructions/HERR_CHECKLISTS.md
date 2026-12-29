@@ -1,6 +1,6 @@
 # HERR Checklists
 
-Version: 3.4.0 · Load on demand · Apply only the section a change triggers
+Version: 3.4.1 · Load on demand · Apply only the section a change triggers
 
 `HERR_CORE.md` §3 says when a change is high-risk. Each section below lists what to check for that
 kind of change. Combined changes apply each matching section. A section is a prompt for judgement,
@@ -56,9 +56,9 @@ not a form to fill in: record only what you found and what you checked, in the t
 
 ## F. Release, deployment, configuration and infrastructure
 
-- Local first: build and verify in the local development environment. Porting to a server changes
-  configuration only; a difference between the two is written down, and the port is rehearsed
-  before operation depends on it.
+- Local first: build and verify in the local development environment; starting it is not a deploy.
+  A port to a server must change configuration only: write down any other difference between the
+  two, and rehearse the port before operation depends on it.
 - Deployment order: services, migrations and feature flags must be safe at every step.
 - Rollback: safe, partly safe or unsafe. If unsafe, write the forward-fix plan.
 - Configuration: document new or removed variables, keep environments aligned and rotate any

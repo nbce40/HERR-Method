@@ -3,7 +3,7 @@
 <!-- Copy to the project root as HERR_PROJECT.md and replace every <...> placeholder.
      `python Project_Instructions/herr.py check` refuses while a placeholder remains. -->
 
-HERR bundle version: 3.4.0
+HERR bundle version: 3.4.1
 Owner: <person who writes WORK_QUEUE.md and takes owner decisions>
 
 ## Objective
@@ -57,8 +57,9 @@ dimension; leave it empty for 100.
 If the project is not deployed, replace the table with the words "Not deployed". Only the owner
 writes yes in the last column. A yes covers the deploy command alone, not a migration or data change
 beside it. A push that deploys counts as a deploy; "push when green" means the working branch.
-List the local development environment first: a system is built and verified there, and a server
-row is added when it is ported into operation.
+A system is built and verified in the local development environment first; a server row is added
+when it is ported into operation. Starting the local environment is not a deploy: it needs no row
+and no yes, and the once-per-session limit does not count it.
 
 | Environment | Branch | Deploy | Live check | Agent may deploy unasked |
 |---|---|---|---|---|

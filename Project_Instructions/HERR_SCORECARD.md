@@ -1,6 +1,6 @@
 # HERR Scorecard
 
-Version: 3.4.0 · Load for a scoring round only
+Version: 3.4.1 · Load for a scoring round only
 
 The scorecard closes the HERR loop: **evaluate** each dimension against fresh evidence, **remedy** the
 largest gap, **reflect** by scoring again. Each dimension scores 0 to 100. The score says where the

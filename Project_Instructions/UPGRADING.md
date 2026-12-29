@@ -1,5 +1,11 @@
 # Upgrading HERR
 
+## From 3.4.0
+
+Replace `Project_Instructions/`, set the `HERR bundle version:` line in `HERR_PROJECT.md` and copy
+`skills/herr-cycles/SKILL.md` over the installed one. Starting a local development environment is
+not a deploy and needs no row in the deployment table.
+
 ## From 3.3
 
 Replace `Project_Instructions/`, set the `HERR bundle version:` line in `HERR_PROJECT.md` and copy

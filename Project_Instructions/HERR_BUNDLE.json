@@ -1,7 +1,7 @@
 {
   "name": "HERR Project Instruction Bundle",
-  "bundleVersion": "3.4.0",
-  "releasedAt": "2026-12-22",
+  "bundleVersion": "3.4.1",
+  "releasedAt": "2026-12-29",
   "license": "MIT",
   "minimumPython": "3.10",
   "budgets": {

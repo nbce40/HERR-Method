@@ -1,6 +1,6 @@
 # HERR Core
 
-Version: 3.4.0 · Always loaded · Keep under 1,000 words
+Version: 3.4.1 · Always loaded · Keep under 1,000 words
 
 HERR stands for **Heuristic Evaluation → Remedy → Reflection**. Look at the evidence, make the smallest
 change that closes the gap, prove it with a check that ran and keep only the lessons a check can hold.
