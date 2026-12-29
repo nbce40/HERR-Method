@@ -44,6 +44,7 @@ PUBLIC_SET = [
     "scripts/verify_project_instruction_bundle.py",
     "scripts/publish_public_bundle.py",
     "scripts/refusal_coverage.py",
+    "scripts/mutation_check.py",
     "README.md",
     "LICENSE",
     ".gitattributes",

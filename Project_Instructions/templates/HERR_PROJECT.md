@@ -57,6 +57,8 @@ dimension; leave it empty for 100.
 If the project is not deployed, replace the table with the words "Not deployed". Only the owner
 writes yes in the last column. A yes covers the deploy command alone, not a migration or data change
 beside it. A push that deploys counts as a deploy; "push when green" means the working branch.
+List the local development environment first: a system is built and verified there, and a server
+row is added when it is ported into operation.
 
 | Environment | Branch | Deploy | Live check | Agent may deploy unasked |
 |---|---|---|---|---|

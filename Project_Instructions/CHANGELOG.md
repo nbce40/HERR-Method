@@ -3,6 +3,12 @@
 The bundle follows semantic versioning. The 2.x history is kept in the maintaining repository's
 archive.
 
+## Unreleased
+
+- **Local first** (owner's decision, 2026-12-29): a system is built and verified in a local
+  development environment and ported to a server when it goes into operation. Checklist F and the
+  project template's deployment section say so.
+
 ## 3.4.0 — 2026-12-22
 
 Twenty cycles since 3.3.0 (EVAL-0020 to EVAL-0039; EVAL-0036's rule was withdrawn). `UPGRADING.md`

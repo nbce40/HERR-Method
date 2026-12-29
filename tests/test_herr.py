@@ -1416,6 +1416,19 @@ class BundleVersion(HerrTestCase):
         self.assertIn(f"names bundle 1.0.0, but Project_Instructions/ holds {herr.VERSION}", out)
 
 
+class PublicSet(unittest.TestCase):
+    def test_every_script_the_tests_load_is_published_with_them(self):
+        # Release 3.4.0: mutation_check.py was not in the public set, so the published copy's own
+        # suite would have failed and the publish been refused after writing.
+        publisher = ROOT / "scripts" / "publish_public_bundle.py"
+        if not publisher.exists():
+            self.skipTest("the publisher is not part of this copy")
+        public = load("publisher_under_test", publisher).PUBLIC_SET
+        used = set(re.findall(r'"scripts" / "([\w.]+)"', Path(__file__).read_text(encoding="utf-8")))
+        self.assertTrue(used)
+        self.assertEqual(sorted(name for name in used if f"scripts/{name}" not in public), [])
+
+
 class MutationCheck(unittest.TestCase):
     """EVAL-0034: the script that asks whether each rule is held is itself held."""
 
